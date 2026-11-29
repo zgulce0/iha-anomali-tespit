@@ -107,7 +107,7 @@ class Dusme(Exception):
 # ---------------------------------------------------------------------------
 # HAFIZA
 # ---------------------------------------------------------------------------
-son = {'armed': None, 'irtifa': None, 'enlem': None, 'arac_saat': None}
+son = {'armed': None, 'irtifa': None, 'enlem': None, 'arac_saat': None, 'konum': None, 'gercek': None}
 param_degerleri = {}
 durum = {'havada': False, 'beklenen_mod': None, 'rc': False, 'sonraki_rc': 0.0, 'son_paket': 0.0,
          'son_yazdirma': 0.0, 'etiket': 'hazirlik', 'sayac': {}, 'satir': 0, 'son_flush': 0.0,
@@ -163,6 +163,9 @@ def guncelle(m):
         son['arac_saat'] = round(m.time_usec / 1e6, 4)
     elif tip == 'GLOBAL_POSITION_INT':
         son['irtifa'] = m.relative_alt / 1000.0
+        son['konum'] = (m.lat, m.lon)
+    elif tip == 'SIMSTATE':
+        son['gercek'] = (m.lat, m.lng)
     elif tip == 'GPS_RAW_INT':
         if m.fix_type >= 3:
             son['enlem'] = m.lat / 1e7
@@ -358,6 +361,39 @@ def saldiri(desen, tur, yon, tip, deger, sure, toparlanma):
     etiket_yaz(desen, tur, yon, 'toparlanma', 0, tb, an())
 
 
+def mesafe_m(a_e7, b_e7):
+    """Iki (enlem*1e7, boylam*1e7) arasi yatay mesafe (m)."""
+    dn = (a_e7[0] - b_e7[0]) / 1e7 / M_DERECE
+    de = (a_e7[1] - b_e7[1]) / 1e7 / M_DERECE * math.cos(math.radians(a_e7[0] / 1e7))
+    return math.hypot(dn, de)
+
+
+def merkeze_don(desen, merkez):
+    """Her turun basinda araci kalkis noktasina geri getirir. Saldirilarda ArduPilot sahte konuma gore
+    kendini duzeltip yer degistiriyor; geri getirilmezse turlar boyunca kilometrelerce kayabilir."""
+    if merkez is None:
+        return
+    durum['etiket'] = f'{desen} merkeze donus'
+    if desen == 'daire':
+        durum['beklenen_mod'] = None
+        mod_ayarla('GUIDED')
+    baglanti.mav.set_position_target_global_int_send(
+        0, baglanti.target_system, baglanti.target_component,
+        mavutil.mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, 0b0000111111111000,
+        merkez[0], merkez[1], IRTIFA, 0, 0, 0, 0, 0, 0, 0, 0)
+    ok = bekle_kosul(lambda: son['konum'] is not None and mesafe_m(son['konum'], merkez) < 2.0
+                     and son['irtifa'] is not None and abs(son['irtifa'] - IRTIFA) < 1.0, 120)
+    gercek = '' if son['gercek'] is None else f", gercek konum kalkis noktasina {mesafe_m(son['gercek'], merkez):.1f} m"
+    olay(('kalkis noktasina donuldu' if ok else 'UYARI: kalkis noktasina 120 sn icinde donulemedi') + gercek)
+    bekle(5)
+    if desen == 'daire':
+        mod_ayarla('LOITER')
+        bekle(5)
+        mod_ayarla('CIRCLE')
+        durum['beklenen_mod'] = 'CIRCLE'
+        bekle(KARARLI_SN)
+
+
 def desen_uc(desen, turlar, plan, normal_sn, toparlanma):
     durum['etiket'] = f'{desen} kalkis'
     mod_ayarla('GUIDED')
@@ -372,10 +408,13 @@ def desen_uc(desen, turlar, plan, normal_sn, toparlanma):
         bekle(5)
         mod_ayarla('CIRCLE')
         durum['beklenen_mod'] = 'CIRCLE'
+    merkez = son['konum']               # kalkis noktasi: her tur buraya donulur
     olay(f'kararlasma bekleniyor ({KARARLI_SN} sn)')
     bekle(KARARLI_SN)
     for tur in range(1, turlar + 1):
         yon = YON_SIRASI[(tur - 1) % len(YON_SIRASI)]
+        if tur > 1:
+            merkeze_don(desen, merkez)
         olay(f'=== {desen} TUR {tur}/{turlar} (yatay saldiri yonu: {yon}) ===')
         durum['etiket'] = f'{desen} t{tur} normal'
         nb = an()
@@ -401,8 +440,8 @@ def inis():
     olay('inis tamam, disarm')
 
 
-def temizle():
-    """Saldiri parametrelerini sifirla; havadaysa indir."""
+def temizle(arazi_geri=True):
+    """Saldiri parametrelerini sifirla; havadaysa indir. arazi_geri: test bittiyse zemin ayarini geri al."""
     durum['havada'] = False
     durum['beklenen_mod'] = None
     try:
@@ -415,8 +454,15 @@ def temizle():
             durum['etiket'] = 'sonlandirma'
             komut(mavutil.mavlink.MAV_CMD_DO_SET_MODE, 1, MODLAR['LAND'])
             olay('LAND komutu gonderildi')
-            bekle_kosul(lambda: son['armed'] == 0, 120)
+            if not bekle_kosul(lambda: son['armed'] == 0, 120) and son['irtifa'] is not None and son['irtifa'] < 1.0:
+                # yerde ama ArduPilot "indim" diyemedi (simulator): motorlari kapat
+                komut(mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0, 21196)
+                bekle_kosul(lambda: son['armed'] == 0, 5)
+                olay('yerde kaldi, motorlar zorla kapatildi')
         durum['rc'] = False
+        if arazi_geri and durum.get('arazi_eski') is not None and son['armed'] == 0:
+            param_onayli([('SIM_TERRAIN', durum['arazi_eski'])])
+            durum['arazi_eski'] = None
     except KeyboardInterrupt:
         olay('ikinci Ctrl+C: temizlik yarida kesildi')
 
@@ -444,7 +490,9 @@ def main(argv=None):
     desenler = ['hover', 'daire'] if secim == 'hepsi' else [secim]
     plan, normal_sn, toparlanma = PLAN, NORMAL_SN, TOPARLANMA_SN
     if deneme:
-        plan, normal_sn, toparlanma, turlar = DENEME_PLAN, DENEME_NORMAL_SN, DENEME_TOPARLANMA_SN, 1
+        plan, normal_sn, toparlanma = DENEME_PLAN, DENEME_NORMAL_SN, DENEME_TOPARLANMA_SN
+        if '--tur' not in args:
+            turlar = 1
 
     tur_sn = normal_sn + sum(s[2] + toparlanma for s in plan)
     toplam_dk = len(desenler) * (turlar * tur_sn + 90) / 60
@@ -484,13 +532,20 @@ def main(argv=None):
                        "guncelleyip yeniden derle.")
         param_onayli(TEMIZLIK)
         param_onayli([('DISARM_DELAY', 60)])
+        # Simulator zemini gercek arazi yuksekligini izler (SIM_TERRAIN = 1). Saldirilar araci uzaga
+        # suruklerse arazi yukselir ve arac yamaca oturur. Test boyunca zemin duz olsun; sonunda geri alinir.
+        param_degerleri.pop('SIM_TERRAIN', None)
+        baglanti.mav.param_request_read_send(baglanti.target_system, baglanti.target_component, b'SIM_TERRAIN', -1)
+        if bekle_kosul(lambda: 'SIM_TERRAIN' in param_degerleri, 5):
+            durum['arazi_eski'] = param_degerleri['SIM_TERRAIN']
+            param_onayli([('SIM_TERRAIN', 0)])
         for desen in desenler:
             try:
                 desen_uc(desen, turlar, plan, normal_sn, toparlanma)
             except (Hata, Dusme) as e:
                 olay(f'HATA ({desen}): {e}')
                 cikis = 1
-                temizle()
+                temizle(arazi_geri=False)
                 if desenler.index(desen) < len(desenler) - 1:
                     olay('sonraki desene geciliyor')
                     bekle(5)
