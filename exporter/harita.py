@@ -16,6 +16,12 @@ Yükseklik olarak ArduPilot'un yerden yüksekliği (barometre ağırlıklı) kul
 Ayrıca: iki konumun izleri, alarm anlarının iğneleri (spoofing, jamming, arıza) ve
 "son güvenilir konum" (GPS alarmı başlamadan hemen önceki GPS konumu).
 
+Simülasyonda (gerçek konum biliniyorsa) her spoofing olayı için bir özet tutulur: GPS'in o olaydaki en
+büyük hatası (yatay ve dikey) ve aracın gerçekte ne kadar sürüklendiği. Saldırı bitip GPS düzeldiğinde
+alarm 30 sn daha açık kalır; sayfa bu sürede "GPS düzeldi" der ve özeti gösterir.
+Dikey hata: GPS yüksekliği ile ArduPilot'un barometre ağırlıklı yüksekliği arasındaki farkın, saldırı
+yokkenki değerinden sapması (SITL'de barometre GPS'ten etkilenmez).
+
 Sadece standart kütüphane; diske bir şey yazmaz.
 """
 import json
@@ -29,6 +35,7 @@ M_DERECE = 111320.0
 IZ_HZ = 2.0                 # iz noktası sıklığı
 IZ_MAKS = 1800              # 15 dakikalık iz
 GUVENILIR_GERI_SN = 2.0     # son güvenilir konum: alarm başlangıcından bu kadar önceki GPS konumu
+TEMIZ_HATA_M = 1.0          # GPS hatası bunun altındaysa GPS "doğru" sayılır (sürüklenme başlangıcı için)
 ANAHTAR_YOLU = os.path.expanduser(os.environ.get('CESIUM_ANAHTAR_DOSYASI', '~/.iha_cesium_token'))
 
 
@@ -60,6 +67,13 @@ class HaritaDurumu:
         self.gercek = None       # (enlem, boylam)
         self.gps = None          # (enlem, boylam)
         self.tahmin = None       # (enlem, boylam)
+        self.gps_alt = None      # GPS yüksekliği (m, deniz seviyesi)
+        self.tahmin_alt = None   # ArduPilot yüksekliği (m, deniz seviyesi; barometre ağırlıklı)
+        self.dikey_ofs = None    # saldırı yokken GPS - ArduPilot yükseklik farkı
+        self.hata_iz = deque(maxlen=600)   # (an, gerçek konum, yatay hata, dikey hata): sürüklenme başlangıcı için
+        self.olay_ozet = None    # son spoofing olayının özeti (simülasyonda)
+        self._ref_gercek = None  # o olayda GPS'in henüz doğru olduğu son andaki gerçek konum
+        self.spoof_kalan = None  # alarmın kapanmasına kalan süre (yeni belirti olmazsa)
         self.filtre = None       # (enlem, boylam): bizim filtrenin gerçek konum tahmini
         self.irtifa = None       # yerden yükseklik (m)
         self.tutum = (0.0, 0.0, 0.0)   # roll, pitch, yaw (radyan)
@@ -87,10 +101,12 @@ class HaritaDurumu:
                 self.uydu, self.fix = g('satellites_visible', None), g('fix_type', None)
                 if (self.fix or 0) >= 3 and (g('lat') or g('lon')):
                     self.gps = (g('lat') / 1e7, g('lon') / 1e7)
+                    self.gps_alt = g('alt') / 1000.0
             elif tip == 'GLOBAL_POSITION_INT':
                 if g('lat') or g('lon'):
                     self.tahmin = (g('lat') / 1e7, g('lon') / 1e7)
                 self.irtifa = g('relative_alt') / 1000.0
+                self.tahmin_alt = g('alt') / 1000.0
             elif tip == 'ATTITUDE':
                 self.tutum = (g('roll', 0.0), g('pitch', 0.0), g('yaw', 0.0))
             else:
@@ -102,21 +118,106 @@ class HaritaDurumu:
                 if self.gercek:
                     self.iz_gercek.append((round(an, 1), round(self.gercek[0], 7), round(self.gercek[1], 7), h))
                 if self.gps:
-                    self.iz_gps.append((round(an, 1), round(self.gps[0], 7), round(self.gps[1], 7), h))
+                    # 4. alan: GPS'in söylediği yükseklik (çizim için); 5. alan: aracın kendi (barometre) yüksekliği
+                    self.iz_gps.append((round(an, 1), round(self.gps[0], 7), round(self.gps[1], 7), self.gps_irtifa(), h))
+                self._hata_isle(an)
+
+    def dikey_sapma(self):
+        """GPS yüksekliğinin saldırı yokkenki farka göre sapması (m, işaretli: + GPS daha yukarıda) ya da None."""
+        if self.gps_alt is None or self.tahmin_alt is None or self.dikey_ofs is None:
+            return None
+        return self.gps_alt - self.tahmin_alt - self.dikey_ofs
+
+    def dikey_hata(self):
+        d = self.dikey_sapma()
+        return None if d is None else abs(d)
+
+    def gps_irtifa(self):
+        """Haritada GPS'in söylediği yerin yerden yüksekliği. Simülasyonda yükseklik saldırısı da görünsün diye
+        dikey sapma eklenir; gerçek araçta (gerçek konum bilinmiyorsa) aracın yüksekliğiyle aynı çizilir."""
+        if self.irtifa is None:
+            return None
+        d = self.dikey_sapma() if self.gercek is not None else None
+        return round(self.irtifa + (d or 0.0), 2)
+
+    def _hata_isle(self, an):
+        """İz sıklığında: dikey farkın normal değerini öğren, hata izini tut, süren olayın özetini güncelle."""
+        if self.gps_alt is not None and self.tahmin_alt is not None:
+            f = self.gps_alt - self.tahmin_alt
+            if self.dikey_ofs is None:
+                self.dikey_ofs = f
+            elif abs(f - self.dikey_ofs) < TEMIZ_HATA_M and not self._onceki['spoof']:
+                self.dikey_ofs += 0.01 * (f - self.dikey_ofs)     # yavaş öğren; saldırıdayken öğrenme
+        if self.gercek is None or self.gps is None:
+            return
+        yatay = mesafe_m(self.gercek, self.gps)
+        dikey = self.dikey_hata() or 0.0
+        self.hata_iz.append((an, self.gercek, yatay, dikey))
+        oz = self.olay_ozet
+        if oz is not None and oz.get('suruyor'):
+            oz['en_buyuk_yatay_m'] = round(max(oz['en_buyuk_yatay_m'], yatay), 1)
+            oz['en_buyuk_dikey_m'] = round(max(oz['en_buyuk_dikey_m'], dikey), 1)
+            oz['en_buyuk_m'] = round(max(oz['en_buyuk_m'], math.hypot(yatay, dikey)), 1)
+            if self._ref_gercek is not None:
+                oz['surukleme_m'] = round(max(oz['surukleme_m'], mesafe_m(self.gercek, self._ref_gercek)), 1)
+
+    def _olay_basla(self, an):
+        """Yeni spoofing alarmı: GPS'in hâlâ doğru olduğu son anı bul (yavaş kaymada bu, alarmdan çok
+        öncedir); sürüklenme o andaki gerçek konuma göre ölçülür."""
+        self._ref_gercek = None
+        s_ref = an
+        for s, gercek, yatay, dikey in reversed(self.hata_iz):
+            if yatay < TEMIZ_HATA_M and dikey < TEMIZ_HATA_M:
+                self._ref_gercek, s_ref = gercek, s
+                break
+        if self._ref_gercek is None and self.gercek is not None:
+            self._ref_gercek = self.gercek
+        self.olay_ozet = {'suruyor': True, 'en_buyuk_m': 0.0, 'en_buyuk_yatay_m': 0.0,
+                          'en_buyuk_dikey_m': 0.0, 'surukleme_m': 0.0}
+        if self.hata_iz:
+            # alarm gelene kadar biriken hata da bu olaya ait
+            for s, gercek, yatay, dikey in self.hata_iz:
+                if s >= s_ref:
+                    self.olay_ozet['en_buyuk_yatay_m'] = round(max(self.olay_ozet['en_buyuk_yatay_m'], yatay), 1)
+                    self.olay_ozet['en_buyuk_dikey_m'] = round(max(self.olay_ozet['en_buyuk_dikey_m'], dikey), 1)
+                    self.olay_ozet['en_buyuk_m'] = round(max(self.olay_ozet['en_buyuk_m'], math.hypot(yatay, dikey)), 1)
+                    if self._ref_gercek is not None:
+                        self.olay_ozet['surukleme_m'] = round(max(self.olay_ozet['surukleme_m'],
+                                                                  mesafe_m(gercek, self._ref_gercek)), 1)
+
+    TEMIZLE_SAKLA_SN = 5.0   # temizlerken son bu kadar saniyelik iz kalır: "son güvenilir konum" ona bakar
+
+    def temizle(self):
+        """İzleri, iğneleri ve son güvenilir konumu siler (gösterimde her saldırı temiz haritada başlasın).
+        Son birkaç saniyelik iz kalır: hemen ardından gelen alarmın "son güvenilir konumu" saldırıdan önceki
+        bir noktadan alınabilsin (iz tamamen silinirse ilk iz noktası zaten saldırı altındaki konum olur).
+        Süren bir spoofing alarmı varsa onun özeti kalır."""
+        with self.kilit:
+            sinir = self.simdi() - self.TEMIZLE_SAKLA_SN
+            for iz in (self.iz_gercek, self.iz_gps):
+                while iz and iz[0][0] < sinir:
+                    iz.popleft()
+            self.olaylar.clear()
+            self.son_guvenilir = None
+            if not self._onceki['spoof']:
+                self.olay_ozet = None
 
     def filtre_konum(self, konum):
         with self.kilit:
             self.filtre = konum
 
     # --- saniyede bir: alarm durumları ---
-    def kare(self, saat, armed, spoof, jam, model, tur=None, baslik=None, voltaj=None, batarya=None, mod=None):
-        """saat: datetime. tur: arıza türü ('motor1'..'motor4', 'batarya') ya da None."""
+    def kare(self, saat, armed, spoof, jam, model, tur=None, baslik=None, voltaj=None, batarya=None, mod=None,
+             spoof_kalan=None):
+        """saat: datetime. tur: arıza türü ('motor1'..'motor4', 'batarya') ya da None.
+        spoof_kalan: spoofing alarmı açıksa, yeni belirti gelmezse kapanmasına kalan süre (sn)."""
         with self.kilit:
             an = self.simdi()
             o = self._onceki
             if armed and not o['armed']:        # yeni uçuş: izleri ve iğneleri temizle
                 self.iz_gercek.clear(); self.iz_gps.clear(); self.olaylar.clear()
                 self.son_guvenilir = None
+                self.olay_ozet = None
                 self.ev = self.gercek or self.gps
             konum = self.gercek or self.tahmin or self.gps
             if (spoof and not o['spoof']) or (jam and not o['jam']):
@@ -126,6 +227,10 @@ class HaritaDurumu:
             if spoof and not o['spoof']:
                 self._olay(saat, 'spoofing', 'GPS spoofing şüphesi', konum)
                 self.son_guvenilir = self._geriden_gps(an, GUVENILIR_GERI_SN)
+                self._olay_basla(an)
+            if not spoof and o['spoof'] and self.olay_ozet is not None:
+                self.olay_ozet['suruyor'] = False
+            self.spoof_kalan = round(spoof_kalan, 1) if (spoof and spoof_kalan is not None) else None
             if jam and not o['jam']:
                 self._olay(saat, 'jamming', 'GPS jamming şüphesi', konum)
                 self.son_guvenilir = self._geriden_gps(an, GUVENILIR_GERI_SN)
@@ -147,13 +252,14 @@ class HaritaDurumu:
     def _geriden_gps(self, an, geri):
         hedef = an - geri
         aday = None
-        for s, la, lo, h in self.iz_gps:
+        # Yükseklik olarak aracın barometre yüksekliği: GPS yüksekliği saldırıda yanlış olabilir.
+        for s, la, lo, _h_gps, h in self.iz_gps:
             if s <= hedef:
                 aday = (la, lo, h)
             else:
                 break
         if aday is None and self.iz_gps:
-            aday = self.iz_gps[0][1:]
+            aday = (self.iz_gps[0][1], self.iz_gps[0][2], self.iz_gps[0][4])
         return None if aday is None else {'enlem': aday[0], 'boylam': aday[1], 'irtifa': aday[2]}
 
     def konum_ozeti(self):
@@ -170,8 +276,10 @@ class HaritaDurumu:
                 'uydu': self.uydu, 'fix': self.fix,
                 'gps_hatasi_m': None if self.gercek is None else (
                     None if self.gps is None else round(mesafe_m(self.gercek, self.gps), 2)),
+                'gps_dikey_hatasi_m': None if (self.gercek is None or self.dikey_hata() is None) else round(self.dikey_hata(), 2),
+                'olay_ozet': self.olay_ozet, 'spoof_kalan_sn': self.spoof_kalan, 'gps_irtifa': self.gps_irtifa(),
                 'iz_gercek': [p[1:] for p in self.iz_gercek],
-                'iz_gps': [p[1:] for p in self.iz_gps],
+                'iz_gps': [p[1:4] for p in self.iz_gps],
                 'olaylar': [{k: v for k, v in x.items() if k != '_an'} for x in self.olaylar],
                 'son_guvenilir': self.son_guvenilir,
                 'ev': self.ev, 'durum': self.durum,

@@ -266,6 +266,7 @@ def main():
                 spoof_durum['sonuc'] = sonuc
             harita.filtre_konum(spoof.tahmin_konum())
             spoof_alarm_simdi = spoof.alarm(t_gps)
+            spoof_durum['kalan'] = spoof.kalan_sn(t_gps)
             spoof_yaz(sonuc, spoof_alarm_simdi)
             if spoof_alarm_simdi and not spoof_durum['alarm']:
                 s_ = spoof_durum['sonuc'] or {}
@@ -313,6 +314,8 @@ def main():
             if ekran is not None:
                 jam_simdi = jam_durum['son'] is not None and (an - jam_durum['son']) < JAM_TUTMA_SN
                 spoof_bilgi = spoofing_aciklama(spoof_durum['sonuc']) if spoof_durum['alarm'] else None
+                if spoof_bilgi is not None and spoof_durum.get('kalan') is not None:
+                    spoof_bilgi['cipler'].append(['ALARM KAPANIŞI', f"yeni belirti olmazsa {spoof_durum['kalan']:.0f} sn sonra"])
                 ekran.guncelle(datetime.now(), son, baglanti.flightmode, sebep,
                                (mesafe / esik) if sebep is None else None, alarm, jam_simdi,
                                son['uydu'], son['fix'], tur if sebep is None else None, spoof_bilgi,
@@ -321,7 +324,8 @@ def main():
                 harita.kare(datetime.now(), son['armed'] == 1, spoof_durum['alarm'], jam_simdi,
                             ed.get('durum') == 'alarm', tur if (alarm and sebep is None) else None,
                             ed.get('baslik') if ed.get('durum') == 'alarm' else None,
-                            son['voltaj'], son.get('batarya'), baglanti.flightmode)
+                            son['voltaj'], son.get('batarya'), baglanti.flightmode,
+                            spoof_kalan=spoof_durum.get('kalan') if spoof_durum['alarm'] else None)
 
         # Kontrol: her 10 saniyede bir defterin içini yaz (flush: log dosyasına hemen düşsün)
         if an - son_yazdirma >= 10:

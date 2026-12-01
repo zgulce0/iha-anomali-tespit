@@ -51,6 +51,10 @@ html,body{height:100%;margin:0;background:var(--zemin);color:var(--yazi);font-fa
 .hata-kutu{margin:10px 0 12px;padding:10px 12px;border-radius:10px;background:#3A1618;border:1px solid #6B2A27}
 .hata-kutu .et{font-size:11px;letter-spacing:.1em;color:#FF8A7F;font-weight:700}
 .hata-kutu .not{font-size:12px;color:var(--yazi2);margin-top:2px}
+.hata-kutu.sari{background:#2E2410;border-color:#6B5320}
+.hata-kutu.sari .et{color:var(--kehribar)}
+.geri-sayim{height:4px;border-radius:2px;background:#4A3A1A;margin:8px 0 2px;overflow:hidden}
+.geri-sayim i{display:block;height:100%;background:var(--kehribar);transition:width .9s linear}
 .lejant{left:16px;bottom:36px;width:260px;font-size:13px}
 .lejant h3{font-size:11px;letter-spacing:.12em;color:var(--yazi3);margin:0 0 8px;font-weight:700}
 .lejant ul{list-style:none;margin:0;padding:0;display:grid;gap:7px}
@@ -100,10 +104,12 @@ html,body{height:100%;margin:0;background:var(--zemin);color:var(--yazi);font-fa
   <h2 id="d-baslik">Araç verisi bekleniyor</h2>
   <p id="d-cumle">Simülatör ve exporter çalışınca araç haritada görünür.</p>
   <div class="hata-kutu" id="d-hata" hidden>
-    <div class="et">GPS'İN HATASI</div>
+    <div class="et" id="d-hata-et">GPS'İN HATASI</div>
     <div class="buyuk" id="d-hata-m">–</div>
     <div class="not" id="d-hata-not">GPS'in söylediği yer ile aracın gerçek yeri arası</div>
     <div class="not" id="d-filtre-not" hidden></div>
+    <div class="geri-sayim" id="d-sayac" hidden><i id="d-sayac-i"></i></div>
+    <div class="not" id="d-sayac-not" hidden></div>
   </div>
   <dl class="satirlar">
     <dt>Yerden yükseklik</dt><dd id="d-irtifa">–</dd>
@@ -450,10 +456,12 @@ function ciz() {
   if (ana && (zemin == null || (zeminKonum && Math.abs(zeminKonum[0] - ana[0]) > 0.003))) zeminOlc((v.ev || ana)[0], (v.ev || ana)[1]);
   droneGuncelle(drone.gercek, ana, v.irtifa, v.tutum);
   const hata = v.gps_hatasi_m;
-  const hayaletGoster = v.simulasyon && v.gps && hata != null && hata > 0.8;
+  // GPS'in söylediği yer: yatay VE dikey hata (yükseklik saldırısında hayalet drone yukarıda/aşağıda görünür)
+  const hayaletGoster = v.simulasyon && v.gps && hata != null && Math.hypot(hata, v.gps_dikey_hatasi_m ?? 0) > 0.8;
+  const gpsIrtifa = v.gps_irtifa ?? v.irtifa;
   filtreGoster = !!(v.filtre && v.gps && mesafe(v.filtre, v.gps) > 0.8);
-  if (hayaletGoster) droneGuncelle(drone.hayalet, v.gps, v.irtifa, v.tutum); else droneGoster(drone.hayalet, false);
-  baglanti = hayaletGoster ? [nokta(ana[0], ana[1], yukseklik(v.irtifa)), nokta(v.gps[0], v.gps[1], yukseklik(v.irtifa))] : [];
+  if (hayaletGoster) droneGuncelle(drone.hayalet, v.gps, gpsIrtifa, v.tutum); else droneGoster(drone.hayalet, false);
+  baglanti = hayaletGoster ? [nokta(ana[0], ana[1], yukseklik(v.irtifa)), nokta(v.gps[0], v.gps[1], yukseklik(gpsIrtifa))] : [];
   izGercek = (v.simulasyon ? v.iz_gercek : v.iz_gps).map(p => nokta(p[0], p[1], yukseklik(p[2])));
   izGps = v.simulasyon ? v.iz_gps.map(p => nokta(p[0], p[1], yukseklik(p[2]))) : [];
   // motor renkleri: arıza modeli hangi motoru gösteriyorsa o pervane kırmızı
@@ -469,10 +477,18 @@ function ciz() {
   if (ana && !ilkUcus && zemin != null) { ilkUcus = true; kameraUygula(); }
 }
 
+const KILIT_SN = 30;   // alarm, son belirtiden bu kadar sonra kapanır (exporter'daki SPOOF_TUTMA_SN)
 function panel(v, d, ana, hata) {
   const hap = $("d-hap");
+  const dikey = v.gps_dikey_hatasi_m;
+  // Simülasyonda GPS'in toplam (yatay + dikey) hatası bilinir; saldırı bitince ~0'a iner.
+  const toplam = hata == null ? null : Math.hypot(hata, dikey ?? 0);
+  const oz = v.olay_ozet, kalan = v.spoof_kalan_sn;
+  const duzeldi = !!(d.spoof && v.simulasyon && toplam != null && toplam <= 1.5);
   let sinif = "", metin = "NORMAL", baslik = "Uçuş normal", cumle = "Araç ve GPS birbiriyle uyumlu.";
   if (!ana) { sinif = "gri"; metin = "BEKLENİYOR"; baslik = "Araç verisi bekleniyor"; cumle = "Simülatör ve exporter çalışınca araç haritada görünür."; }
+  else if (duzeldi) { sinif = "dikkat"; metin = "GPS DÜZELDİ"; baslik = "Saldırı bitti, GPS yeniden doğru";
+    cumle = "Alarm, son belirtiden " + KILIT_SN + " sn sonra kendiliğinden kapanır: saldırgan kısa bir ara verip yeniden başlarsa tek olay sayılsın diye."; }
   else if (d.spoof) { sinif = "alarm"; metin = "GPS SPOOFING"; baslik = "GPS konumuna güvenme";
     cumle = "GPS'in söylediği yer ile ivmeölçerin gördüğü hareket uyuşmuyor. Yeşil iğne, alarmdan hemen önceki son güvenilir konum."; }
   else if (d.jam) { sinif = "dikkat"; metin = "GPS JAMMING"; baslik = "GPS sinyali bozuluyor"; cumle = "Uydu sayısı ya da konum çözümü düştü."; }
@@ -481,15 +497,39 @@ function panel(v, d, ana, hata) {
   else if (!d.armed) { sinif = "gri"; metin = "YERDE"; baslik = "Motorlar kapalı"; cumle = "Kalkışta izler sıfırlanır."; }
   hap.className = "hap " + sinif; hap.textContent = metin;
   $("d-baslik").textContent = baslik; $("d-cumle").textContent = cumle;
-  const hataGoster = v.simulasyon && hata != null && (d.spoof || hata > 1.5);
-  $("d-hata").hidden = !hataGoster;
-  if (hataGoster) $("d-hata-m").textContent = tr(hata, 1) + " m";
+  const hataGoster = v.simulasyon && toplam != null && (d.spoof || toplam > 1.5);
+  const kutu = $("d-hata");
+  kutu.hidden = !hataGoster;
+  kutu.className = "hata-kutu" + (duzeldi ? " sari" : "");
   const fn = $("d-filtre-not");
   const satir = [];
-  if (v.son_guvenilir && v.gercek) satir.push("Son güvenilir konum gerçek yere " + tr(mesafe([v.son_guvenilir.enlem, v.son_guvenilir.boylam], v.gercek), 1) + " m uzakta.");
-  if (v.filtre_hatasi_m != null) satir.push("Sistemin anlık tahmini gerçek yere " + tr(v.filtre_hatasi_m, 1) + " m uzakta.");
+  if (duzeldi) {
+    $("d-hata-et").textContent = "BU SALDIRIDA GPS'İN EN BÜYÜK HATASI";
+    $("d-hata-m").textContent = oz ? tr(oz.en_buyuk_m, 1) + " m" : "–";
+    $("d-hata-not").textContent = oz && oz.en_buyuk_dikey_m >= 1
+      ? "yatay " + tr(oz.en_buyuk_yatay_m, 1) + " m · dikey " + tr(oz.en_buyuk_dikey_m, 1) + " m"
+      : "GPS'in söylediği yer ile aracın gerçek yeri arası";
+    if (oz) satir.push("Aracın gerçekte sürüklendiği mesafe: " + tr(oz.surukleme_m, 1) + " m.");
+    satir.push("GPS'in şu anki hatası: " + tr(toplam, 1) + " m.");
+  } else if (hataGoster) {
+    $("d-hata-et").textContent = "GPS'İN HATASI";
+    $("d-hata-m").textContent = tr(toplam, 1) + " m";
+    $("d-hata-not").textContent = dikey != null && dikey >= 1
+      ? "yatay " + tr(hata, 1) + " m · dikey " + tr(dikey, 1) + " m (GPS'in söylediği ile gerçek arası)"
+      : "GPS'in söylediği yer ile aracın gerçek yeri arası";
+    if (d.spoof && oz && oz.surukleme_m >= 1) satir.push("Araç şimdiye kadar gerçekte " + tr(oz.surukleme_m, 1) + " m sürüklendi.");
+    if (v.son_guvenilir && v.gercek) satir.push("Son güvenilir konum gerçek yere " + tr(mesafe([v.son_guvenilir.enlem, v.son_guvenilir.boylam], v.gercek), 1) + " m uzakta.");
+    if (v.filtre_hatasi_m != null) satir.push("Sistemin anlık tahmini gerçek yere " + tr(v.filtre_hatasi_m, 1) + " m uzakta.");
+  }
   fn.hidden = !(hataGoster && satir.length);
   if (!fn.hidden) fn.innerHTML = satir.map(x => x.replace(/&/g, "&amp;").replace(/</g, "&lt;")).join("<br>");
+  // Geri sayım: sadece GPS düzeldikten sonra (saldırı sürerken her yeni belirti sayacı baştan başlatır)
+  const sayacGoster = duzeldi && kalan != null;
+  $("d-sayac").hidden = $("d-sayac-not").hidden = !sayacGoster;
+  if (sayacGoster) {
+    $("d-sayac-i").style.width = Math.max(0, Math.min(100, 100 * kalan / KILIT_SN)) + "%";
+    $("d-sayac-not").textContent = "Alarm " + Math.ceil(kalan) + " sn sonra kapanacak (yeni belirti gelmezse).";
+  }
   $("d-irtifa").textContent = v.irtifa == null ? "–" : tr(v.irtifa, 1) + " m";
   $("d-mod").textContent = d.mod || "–";
   $("d-batarya").textContent = d.voltaj == null ? "–" : tr(d.voltaj, 2) + " V" + (d.batarya != null ? " · %" + d.batarya : "");

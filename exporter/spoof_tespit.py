@@ -463,6 +463,12 @@ class SpoofIzleyici:
         """Kilit suresi dolmadiysa True (izleme kesilse bile acik alarm kilit suresince surer)."""
         return t <= self.det.kilit_bitis or t <= self.det_z.kilit_bitis
 
+    def kalan_sn(self, t):
+        """Alarm aciksa: yeni belirti gelmezse kapanmasina kalan sure (sn). Alarm yoksa None.
+        Her yeni belirti sureyi bastan baslatir; yani bu 'son belirtiden bu yana' bir geri sayimdir."""
+        b = max(self.det.kilit_bitis, self.det_z.kilit_bitis)
+        return None if t > b else b - t
+
 
 def birlestir(sonuc, sonuc_z):
     """Yatay ve dikey testin sonucunu tek sozlukte toplar. Yatay alarm yoksa ve dikey varsa tetik 'irtifa'."""

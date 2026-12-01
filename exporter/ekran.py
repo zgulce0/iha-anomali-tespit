@@ -535,6 +535,15 @@ def sunucu_baslat(durum, port=None, host=None, harita=None):
             else:
                 self._gonder(404, 'text/plain; charset=utf-8', b'yok')
 
+        def do_POST(self):
+            # Haritadaki izleri ve iğneleri siler (gösterim programı her saldırıdan önce çağırır).
+            # Sunucu yalnızca bu bilgisayardan (127.0.0.1) erişilebilir.
+            if urlparse(self.path).path == '/harita/temizle' and harita is not None:
+                harita.temizle()
+                self._gonder(200, 'application/json; charset=utf-8', b'{"tamam": true}')
+            else:
+                self._gonder(404, 'text/plain; charset=utf-8', b'yok')
+
         def _dosya(self, yol, ad):
             try:
                 with open(yol, 'rb') as f:
