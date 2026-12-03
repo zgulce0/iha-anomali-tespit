@@ -34,6 +34,12 @@ Kullanim (proje kokunden):
     venv/bin/python analiz/spoof_roc.py veri/spoof_testi_<tarih> [baska klasorler...] [--tohum 10] [--tau 30,100,300] [--dikey-kat 1.5]
     Birden fazla klasor verilirse (ornegin hover ve daire ayri kaydedildiyse) birlikte degerlendirilir;
     cikti ilk klasorun icine yazilir.
+
+    Hiz testi canli sistemdeki gibi calisir (Aralik 2026'dan beri: NIS_v > 27,63, tek olcum).
+    --hiz-eski-kural: eski kuralla ("NIS_v > 13,82, art arda 2 olcum") oynatir; karsilastirma icin.
+                      Cikti 'sonuc_hiz_eski' klasorune yazilir. (Ikisinde de sans eseri alarm olasiligi
+                      milyonda 1: %0,1 x %0,1 = 27,63'un tek olcumluk olasiligi.)
+    --hiz-tek-olcum:  yeni kuralla oynatir (artik varsayilanla ayni); cikti 'sonuc_hiz_tek'.
 """
 import argparse
 import gzip
@@ -56,6 +62,31 @@ TEMIZ_ATLA_SN = 30.0      # saldiri bittikten sonraki 30 sn saldirisiz sayilmaz:
 PENCERE_SN = 30.0
 KILIT_SN = 30.0
 SON_PAY_SN = 0.0          # sadece saldiri suresindeki tetik sayilir (geri alma anindaki ters sicrama sayilmaz)
+HIZ_KURALLARI = {'eski': (13.82, 2),   # chi-kare 2 sd %0,1, art arda 2 olcum
+                 'tek': (27.63, 1)}    # chi-kare 2 sd 1e-6 (-2 ln 1e-6), tek olcum (canli sistemde bu)
+HIZ_TEK_ESIK = HIZ_KURALLARI['tek'][0]
+
+
+def hiz_kurali(secim):
+    """Hiz testinin kuralini secer (sadece bu analizde; canli sistem degismez): None ya da False = canli
+    sistemdeki varsayilan, 'eski' = 13,82 art arda 2, 'tek' ya da True = 27,63 tek olcum.
+    Dedektorun varsayilan degerleri degistirilir; her oynatma isleminde ayrica cagrilir."""
+    if secim is True:
+        secim = 'tek'
+    import inspect
+    init = ST.SpoofDedektor.__init__
+    if not hasattr(init, '_asil'):
+        init._asil = init.__defaults__
+    isimler = [p for p in inspect.signature(init).parameters if p != 'self']
+    vars_ = list(init._asil)
+    ilk = len(isimler) - len(vars_)
+    if secim:
+        esik, n = HIZ_KURALLARI[secim]
+        vars_[isimler.index('esik_v') - ilk] = esik
+        vars_[isimler.index('hiz_n') - ilk] = n
+    init.__defaults__ = tuple(vars_)
+
+
 K_IZGARA = np.unique(np.round(np.concatenate([np.geomspace(0.25, 8.0, 41), [1.0]]), 4))
 
 SIG_B, SIG_W, SIG_V = 1.7, 0.05, 0.05        # yatay (spoof_kalibrasyon.py ile ayni)
@@ -268,7 +299,8 @@ def degerlendir(d, et, k):
 
 def kosu(arg):
     """Bir klasorun bir oynatmasi (hatasiz ya da bir tau/tohum) ve tum k degerleri."""
-    klasor, et, tau, tohum, dikey_kat = arg
+    klasor, et, tau, tohum, dikey_kat, hiz_secim = arg
+    hiz_kurali(hiz_secim)
     msj = ham_oku(os.path.join(klasor, 'ham.csv.gz'))
     hata = None if tau is None else hata_uret(msj, tau, tohum, dikey_kat)
     d = oynat(msj, hata)
@@ -438,7 +470,16 @@ def main():
     ap_.add_argument('--tau', default='30,100,300')
     ap_.add_argument('--dikey-kat', type=float, default=1.5, help='GPS dikey hatasi / yatay hatasi')
     ap_.add_argument('--islem', type=int, default=os.cpu_count() or 1, help='paralel islem sayisi')
+    ap_.add_argument('--hiz-tek-olcum', action='store_true',
+                     help='hiz testi tek olcum + 27,63 (canli sistemle ayni); cikti sonuc_hiz_tek klasorune')
+    ap_.add_argument('--hiz-eski-kural', action='store_true',
+                     help='hiz testi eski kural: 13,82, art arda 2 olcum; cikti sonuc_hiz_eski klasorune')
     a = ap_.parse_args()
+    a.hiz_secim = 'eski' if a.hiz_eski_kural else ('tek' if a.hiz_tek_olcum else None)
+    hiz_kurali(a.hiz_secim)
+    if a.hiz_secim:
+        e, n = HIZ_KURALLARI[a.hiz_secim]
+        print(f'NOT: hiz testi bu analizde NIS_v > {e:g}, {"tek olcum" if n == 1 else f"art arda {n} olcum"} kuraliyla calisiyor.')
     taus = [float(x) for x in a.tau.split(',') if x]
     print('Okunuyor:')
     etler, ap = [], {}
@@ -454,8 +495,9 @@ def main():
         ol = pd.read_csv(os.path.join(kl, 'olaylar.csv'))
         ap.update(ardupilot_uyarisi(e, ol))
         print(f'  {kl}: {len(e)} etiket ({(~e.tip.isin(["normal", "toparlanma"])).sum()} saldiri)')
-        isler += [(kl, e, None, 0, a.dikey_kat)] + [(kl, e, tau, 1000 * int(tau) + 97 * i + s, a.dikey_kat)
-                                                    for tau in taus for s in range(a.tohum)]
+        isler += [(kl, e, None, 0, a.dikey_kat, a.hiz_secim)] + [
+            (kl, e, tau, 1000 * int(tau) + 97 * i + s, a.dikey_kat, a.hiz_secim)
+            for tau in taus for s in range(a.tohum)]
     print(f'  {len(isler)} oynatma ({a.islem} paralel)...')
     with Pool(a.islem) as havuz:
         kosular = []
@@ -463,7 +505,7 @@ def main():
             kosular.append(r)
             print(f'    {i}/{len(isler)}', end='\r', flush=True)
     print()
-    cikti = os.path.join(a.klasor[0], 'sonuc')
+    cikti = os.path.join(a.klasor[0], {'eski': 'sonuc_hiz_eski', 'tek': 'sonuc_hiz_tek'}.get(a.hiz_secim, 'sonuc'))
     os.makedirs(cikti, exist_ok=True)
 
     t = tablo(et, kosular, ap)

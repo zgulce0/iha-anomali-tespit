@@ -56,7 +56,7 @@ ALARMDAN_SONRA_SN = 10                      # yavas kaymada alarm geldikten sonr
 SALDIRILAR = [
     ('1', 'Ani sıçrama: GPS bir anda 10 m kuzeye', 'ani', 10.0, 15, 'konum testi, ~0,6 sn'),
     ('2', 'Yavaş kayma: GPS 0,5 m/s ile kuzeye', 'yavas', 0.5, 40, 'sapma testi, ~21 sn'),
-    ('3', 'Tutarlı kayma: konum ve hız birlikte, 1 m/s kuzeye', 'tutarli', 1.0, 15, 'hız testi, ~0,4 sn'),
+    ('3', 'Tutarlı kayma: konum ve hız birlikte, 1 m/s kuzeye', 'tutarli', 1.0, 15, 'hız testi, ~0,2 sn'),
     ('4', 'Yükseklik sıçraması: GPS yüksekliği bir anda 10 m yukarı', 'irtifa_ani', 10.0, 15, 'yükseklik testi, ~0,6 sn'),
     ('5', 'Yavaş yükseklik kayması: 0,5 m/s yukarı', 'irtifa_yavas', 0.5, 40, 'yükseklik testi, ~24 sn'),
     ('6', 'Küçük sıçrama: GPS 1 m kuzeye (sınırın altında)', 'ani', 1.0, 15, 'alarm BEKLENMEZ: GPS\'in normal hatası kadar'),

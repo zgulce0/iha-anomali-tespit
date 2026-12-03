@@ -12,6 +12,10 @@
 # olduğu gibi kaydedilir; analiz/spoof_roc.py bu kaydı canlı sistemdeki kodun aynısıyla yeniden
 # oynatır. Böylece aynı uçuşta farklı eşikler ve gerçekçi GPS hatası denenebilir (ROC eğrisi).
 #
+# --ariza ile: GPS saldırısı YERİNE motor arızası verilir (her motor %70/%85/%90 güç, 30 sn). GPS'e hiçbir
+# şey yapılmaz; amaç, motor arızasının sarsıntısında spoofing testlerinin yanlışlıkla alarm verip
+# vermediğini ölçmek (analiz/ariza_spoof.py). Çıktı: veri/spoof_testi_ariza_<tarih>/
+#
 # Çıktı: veri/spoof_testi_<tarih>/ klasörü
 #   ham.csv.gz      araçtan gelen mesajlar (sıkıştırılmış)
 #   etiketler.csv   her saldırının ve normal uçuşun başlangıç/bitiş anı
@@ -23,11 +27,14 @@
 Kullanim (proje kokunden; SITL scripts/baslat.sh ile acik; otomatik_ucus.py, demo_ariza.py ve
 spoof_deney.py KAPALI. Exporter acik kalabilir ama her saldiri Telegram'a alarm gonderir):
 
-    venv/bin/python exporter/spoof_testi.py [hover|daire|hepsi] [--tur N] [--deneme]
+    venv/bin/python exporter/spoof_testi.py [hover|daire|hepsi] [--tur N] [--deneme] [--ariza]
 
     hover | daire | hepsi   ucus deseni (varsayilan: hepsi = once hover, sonra daire)
     --tur N                 her desende kac tur (varsayilan 5). Her tur tum saldirilari bir kez yapar.
     --deneme                kisa deneme: her desende 1 tur, 4 saldiri (her sey calisiyor mu?)
+    --ariza                 GPS saldirisi yerine motor arizasi (12 ariza, her desende 1 tur, ~16 dk/desen).
+                            GPS'e dokunulmaz: spoofing testlerinin motor arizasinda yanlis alarm verip
+                            vermedigini olcmek icin. --deneme ile birlikte: 2 ariza.
 
 Saldirilar SITL parametreleriyle verilir:
     SIM_GPS1_GLTCH_X/Y  konum kaymasi (DERECE: enlem/boylama eklenir)
@@ -72,6 +79,16 @@ PLAN = [
     ('irtifa_yavas', 0.2, 75), ('irtifa_yavas', 0.5, 40),
 ]
 DENEME_PLAN = [('ani', 10.0, 10), ('yavas', 1.0, 15), ('tutarli', 1.0, 10), ('irtifa_ani', 10.0, 10)]
+
+# Motor arizasi (--ariza): (motorN, guc orani, sure_sn). Vize donemindeki ariza testiyle ayni SITL parametreleri:
+# SIM_ENGINE_MUL = guc, SIM_ENGINE_FAIL = motor bit maskesi (motor1=1, motor2=2, motor3=4, motor4=8).
+# Motorlar ve gucler karisik sirada: ayni motorun arizalari art arda gelmesin.
+ARIZA_PLAN = [('motor1', 0.7, 30), ('motor2', 0.85, 30), ('motor3', 0.9, 30), ('motor4', 0.7, 30),
+              ('motor1', 0.85, 30), ('motor2', 0.9, 30), ('motor3', 0.7, 30), ('motor4', 0.85, 30),
+              ('motor1', 0.9, 30), ('motor2', 0.7, 30), ('motor3', 0.85, 30), ('motor4', 0.9, 30)]
+ARIZA_DENEME_PLAN = [('motor1', 0.7, 30), ('motor3', 0.85, 30)]
+ARIZA_NORMAL_SN = 60
+MOTOR_TEMIZLIK = [('SIM_ENGINE_FAIL', 0)]
 DENEME_NORMAL_SN, DENEME_TOPARLANMA_SN = 30, 35
 
 # Araçtan istenen mesajlar (numara -> Hz)
@@ -324,7 +341,32 @@ def kayma_param(tip, kuzey_m, dogu_m, yukari_m=0.0):
 # ---------------------------------------------------------------------------
 # SALDIRI
 # ---------------------------------------------------------------------------
+def motor_arizasi(desen, tur, yon, tip, deger, sure, toparlanma):
+    """GPS'e dokunmadan bir motoru zayiflatir (deger: guc orani), sure sn sonra duzeltir."""
+    no = int(tip[len('motor'):])
+    ad = f'{tip} %{deger * 100:.0f} guc'
+    olay(f'ARIZA BASLIYOR: {desen} tur {tur} | {ad} | {sure} sn')
+    durum['etiket'] = f'{desen} t{tur} {ad}'
+    bas = an()
+    try:
+        param_onayli([('SIM_ENGINE_MUL', deger), ('SIM_ENGINE_FAIL', 1 << (no - 1))])
+        bekle(sure - (w() - bas[0]))
+        bit = an()
+        param_onayli(MOTOR_TEMIZLIK)
+    except BaseException:
+        etiket_yaz(desen, tur, yon, tip, deger, bas, an(), 'yarim')
+        raise
+    etiket_yaz(desen, tur, yon, tip, deger, bas, bit)
+    olay(f'ARIZA BITTI: {ad}')
+    durum['etiket'] = f'{desen} t{tur} toparlanma'
+    tb = an()
+    bekle(toparlanma)
+    etiket_yaz(desen, tur, yon, 'toparlanma', 0, tb, an())
+
+
 def saldiri(desen, tur, yon, tip, deger, sure, toparlanma):
+    if tip.startswith('motor'):
+        return motor_arizasi(desen, tur, yon, tip, deger, sure, toparlanma)
     un, ue = YONLER[yon]
     yatay = not tip.startswith('irtifa')
     ad = f"{tip} {deger:g}{' m' if tip in ('ani', 'irtifa_ani') else ' m/s'}" + (f' {yon}' if yatay else ' yukari')
@@ -445,7 +487,7 @@ def temizle(arazi_geri=True):
     durum['havada'] = False
     durum['beklenen_mod'] = None
     try:
-        for ayarlar in (TEMIZLIK, GLTV):
+        for ayarlar in (TEMIZLIK, GLTV) + ((MOTOR_TEMIZLIK,) if durum.get('ariza') else ()):
             try:
                 param_onayli(ayarlar)
             except Hata as e:
@@ -478,6 +520,8 @@ def main(argv=None):
         print(__doc__)
         return 0
     deneme = '--deneme' in args
+    ariza = '--ariza' in args
+    durum['ariza'] = ariza
     turlar = 5
     if '--tur' in args:
         i = args.index('--tur')
@@ -493,6 +537,10 @@ def main(argv=None):
         plan, normal_sn, toparlanma = DENEME_PLAN, DENEME_NORMAL_SN, DENEME_TOPARLANMA_SN
         if '--tur' not in args:
             turlar = 1
+    if ariza:
+        plan, normal_sn = (ARIZA_DENEME_PLAN if deneme else ARIZA_PLAN), (DENEME_NORMAL_SN if deneme else ARIZA_NORMAL_SN)
+        if '--tur' not in args:
+            turlar = 1
 
     tur_sn = normal_sn + sum(s[2] + toparlanma for s in plan)
     toplam_dk = len(desenler) * (turlar * tur_sn + 90) / 60
@@ -503,7 +551,8 @@ def main(argv=None):
         print("Heartbeat gelmedi. SITL acik mi? MAVProxy'de: output add 127.0.0.1:14553")
         return 1
 
-    klasor = os.path.join(KLASOR, f"spoof_testi_{'deneme_' if deneme else ''}{datetime.now():%Y%m%d_%H%M%S}")
+    klasor = os.path.join(KLASOR, f"spoof_testi_{'ariza_' if ariza else ''}{'deneme_' if deneme else ''}"
+                                  f"{datetime.now():%Y%m%d_%H%M%S}")
     os.makedirs(klasor, exist_ok=True)
     ham = gzip.open(os.path.join(klasor, 'ham.csv.gz'), 'wt', compresslevel=6)
     etiket_dosya = open(os.path.join(klasor, 'etiketler.csv'), 'w')
@@ -519,7 +568,7 @@ def main(argv=None):
     durum['son_paket'] = durum['son_yazdirma'] = durum['son_flush'] = time.monotonic()
     durum['son_istek'] = durum['hiz_bas'] = time.monotonic()
     print(f'Kayit klasoru: {klasor}')
-    print(f"Desen: {', '.join(desenler)} | her desende {turlar} tur x {len(plan)} saldiri | "
+    print(f"Desen: {', '.join(desenler)} | her desende {turlar} tur x {len(plan)} {'ariza' if ariza else 'saldiri'} | "
           f'tahmini sure ~{toplam_dk:.0f} dk')
 
     cikis = 0
@@ -531,6 +580,8 @@ def main(argv=None):
             raise Hata("SIM_GPS1_GLTV_X parametresi yok: ArduPilot surumu eski. Tutarli kayma icin ArduPilot'u "
                        "guncelleyip yeniden derle.")
         param_onayli(TEMIZLIK)
+        if ariza:
+            param_onayli(MOTOR_TEMIZLIK)
         param_onayli([('DISARM_DELAY', 60)])
         # Simulator zemini gercek arazi yuksekligini izler (SIM_TERRAIN = 1). Saldirilar araci uzaga
         # suruklerse arazi yukselir ve arac yamaca oturur. Test boyunca zemin duz olsun; sonunda geri alinir.
@@ -562,7 +613,8 @@ def main(argv=None):
         olay_dosya.close()
     print(f"Kaydedilen ham satir: {durum['satir']}")
     print(f'Klasor: {klasor}')
-    print('Analiz icin: venv/bin/python analiz/spoof_roc.py ' + os.path.relpath(klasor, os.path.join(KLASOR, '..')))
+    betik = 'ariza_spoof.py' if durum.get('ariza') else 'spoof_roc.py'
+    print(f'Analiz icin: venv/bin/python analiz/{betik} ' + os.path.relpath(klasor, os.path.join(KLASOR, '..')))
     return cikis
 
 

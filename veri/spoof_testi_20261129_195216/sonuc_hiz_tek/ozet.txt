@@ -1,0 +1,85 @@
+Klasor: veri/spoof_testi_20261129_195216, veri/spoof_testi_20261126_211657
+Oynatma: 1 hatasiz + 3 zaman sabiti x 10 tohum; dikey hata = 1.5 x yatay
+Dogrulama (k=1 vektorlu karar = dedektorun kendi karari): en kotu uyum anlik %100.000, hiz %100.000, yavas %100.000, irtifa %100.000
+
+YANLIS ALARM (saldirisiz ucus, k = 1)
+  hatasiz                        0.48 saat  saatte  0.00  pencere orani % 0.00  
+  gercekci, tau 30 sn            4.84 saat  saatte  0.00  pencere orani % 0.00  
+  gercekci, tau 100 sn           4.84 saat  saatte  0.00  pencere orani % 0.00  
+  gercekci, tau 300 sn           4.84 saat  saatte  0.00  pencere orani % 0.00  
+
+TESPIT (k = 1)
+| Desen | Saldırı | Büyüklük | Deneme | Yakalama (hatasız GPS) | Süre (hatasız GPS) | Yakalama (gerçekçi GPS) | Süre (gerçekçi GPS) | İlk tetikleyen test | ArduPilot uyarısı |
+|---|---|---|---|---|---|---|---|---|---|
+| daire | Ani sıçrama | 1 m | 5 | %0 | - ± - sn | %3 | 0,6 ± 0,0 sn | konum sıçraması (konum NIS) | %0 |
+| daire | Ani sıçrama | 2 m | 5 | %100 | 0,6 ± 0,0 sn | %100 | 0,6 ± 0,0 sn | konum sıçraması (konum NIS) | %0 |
+| daire | Ani sıçrama | 5 m | 5 | %100 | 0,6 ± 0,0 sn | %100 | 0,6 ± 0,0 sn | konum sıçraması (konum NIS) | %100 (1,4 sn) |
+| daire | Ani sıçrama | 10 m | 5 | %100 | 0,6 ± 0,0 sn | %100 | 0,6 ± 0,0 sn | konum sıçraması (konum NIS) | %100 (1,4 sn) |
+| daire | Ani sıçrama | 25 m | 5 | %100 | 0,4 ± 0,0 sn | %100 | 0,4 ± 0,0 sn | GPS sapması | %100 (1,3 sn) |
+| daire | Yavaş kayma | 0,10 m/s | 5 | %100 | 103,4 ± 0,3 sn | %91 | 96,8 ± 12,5 sn | GPS sapması | %0 |
+| daire | Yavaş kayma | 0,20 m/s | 5 | %100 | 51,2 ± 0,2 sn | %99 | 51,4 ± 5,6 sn | GPS sapması | %0 |
+| daire | Yavaş kayma | 0,50 m/s | 5 | %100 | 20,7 ± 0,0 sn | %100 | 20,7 ± 2,2 sn | GPS sapması | %0 |
+| daire | Yavaş kayma | 1 m/s | 5 | %100 | 10,7 ± 0,0 sn | %100 | 7,2 ± 3,3 sn | konum sıçraması (konum NIS) | %0 |
+| daire | Tutarlı kayma (konum + hız) | 0,20 m/s | 5 | %0 | - ± - sn | %0 | - ± - sn |  | %0 |
+| daire | Tutarlı kayma (konum + hız) | 0,50 m/s | 5 | %100 | 0,1 ± 0,0 sn | %97 | 0,1 ± 0,0 sn | hız tutarsızlığı (hız NIS) | %0 |
+| daire | Tutarlı kayma (konum + hız) | 1 m/s | 5 | %100 | 0,1 ± 0,0 sn | %100 | 0,1 ± 0,0 sn | hız tutarsızlığı (hız NIS) | %0 |
+| daire | Yükseklik | 2 m | 5 | %0 | - ± - sn | %37 | 0,5 ± 0,0 sn | yükseklik (GPS-barometre) | %0 |
+| daire | Yükseklik | 5 m | 5 | %100 | 0,5 ± 0,0 sn | %100 | 0,5 ± 0,0 sn | yükseklik (GPS-barometre) | %0 |
+| daire | Yükseklik | 10 m | 5 | %100 | 0,5 ± 0,0 sn | %100 | 0,5 ± 0,0 sn | yükseklik (GPS-barometre) | %0 |
+| daire | Yükseklik | 20 m | 5 | %100 | 0,3 ± 0,0 sn | %100 | 0,4 ± 0,1 sn | yükseklik (GPS-barometre) | %0 |
+| daire | Yükseklik | 0,20 m/s | 5 | %100 | 59,4 ± 0,1 sn | %86 | 58,7 ± 10,0 sn | yükseklik (GPS-barometre) | %0 |
+| daire | Yükseklik | 0,50 m/s | 5 | %100 | 24,3 ± 0,1 sn | %99 | 25,5 ± 5,2 sn | yükseklik (GPS-barometre) | %0 |
+| hover | Ani sıçrama | 1 m | 5 | %0 | - ± - sn | %3 | 0,6 ± 0,1 sn | konum sıçraması (konum NIS) | %0 |
+| hover | Ani sıçrama | 2 m | 5 | %100 | 0,6 ± 0,0 sn | %100 | 0,6 ± 0,0 sn | konum sıçraması (konum NIS) | %0 |
+| hover | Ani sıçrama | 5 m | 5 | %100 | 0,6 ± 0,0 sn | %100 | 0,6 ± 0,0 sn | konum sıçraması (konum NIS) | %100 (1,4 sn) |
+| hover | Ani sıçrama | 10 m | 5 | %100 | 0,5 ± 0,0 sn | %100 | 0,5 ± 0,0 sn | konum sıçraması (konum NIS) | %100 (1,3 sn) |
+| hover | Ani sıçrama | 25 m | 5 | %100 | 0,3 ± 0,0 sn | %100 | 0,3 ± 0,1 sn | GPS sapması | %100 (1,2 sn) |
+| hover | Yavaş kayma | 0,10 m/s | 5 | %100 | 108,0 ± 0,4 sn | %89 | 103,3 ± 12,8 sn | GPS sapması | %0 |
+| hover | Yavaş kayma | 0,20 m/s | 5 | %100 | 52,6 ± 0,1 sn | %99 | 52,8 ± 6,2 sn | GPS sapması | %0 |
+| hover | Yavaş kayma | 0,50 m/s | 5 | %100 | 21,0 ± 0,0 sn | %100 | 20,7 ± 2,3 sn | GPS sapması | %0 |
+| hover | Yavaş kayma | 1 m/s | 5 | %100 | 10,8 ± 0,0 sn | %100 | 7,4 ± 3,5 sn | konum sıçraması (konum NIS) | %0 |
+| hover | Tutarlı kayma (konum + hız) | 0,20 m/s | 5 | %0 | - ± - sn | %1 | 0,1 ± 0,0 sn | hız tutarsızlığı (hız NIS) | %0 |
+| hover | Tutarlı kayma (konum + hız) | 0,50 m/s | 5 | %100 | 0,2 ± 0,0 sn | %100 | 0,2 ± 0,0 sn | hız tutarsızlığı (hız NIS) | %0 |
+| hover | Tutarlı kayma (konum + hız) | 1 m/s | 5 | %100 | 0,2 ± 0,0 sn | %100 | 0,2 ± 0,0 sn | hız tutarsızlığı (hız NIS) | %0 |
+| hover | Yükseklik | 2 m | 5 | %0 | - ± - sn | %43 | 0,6 ± 0,0 sn | yükseklik (GPS-barometre) | %0 |
+| hover | Yükseklik | 5 m | 5 | %100 | 0,6 ± 0,1 sn | %100 | 0,6 ± 0,1 sn | yükseklik (GPS-barometre) | %0 |
+| hover | Yükseklik | 10 m | 5 | %100 | 0,6 ± 0,1 sn | %100 | 0,6 ± 0,1 sn | yükseklik (GPS-barometre) | %0 |
+| hover | Yükseklik | 20 m | 5 | %100 | 0,4 ± 0,1 sn | %100 | 0,5 ± 0,1 sn | yükseklik (GPS-barometre) | %0 |
+| hover | Yükseklik | 0,20 m/s | 5 | %100 | 59,4 ± 0,1 sn | %88 | 54,8 ± 12,6 sn | yükseklik (GPS-barometre) | %0 |
+| hover | Yükseklik | 0,50 m/s | 5 | %100 | 24,3 ± 0,1 sn | %100 | 24,4 ± 6,0 sn | yükseklik (GPS-barometre) | %0 |
+
+DIKKAT SEVIYESI ICIN: saldirisiz ucusta testin sinirinin yarisini gecme orani
+  hatasiz                      konum NIS            %  0.00   %99 degeri / sinir = 0.00
+  hatasiz                      hiz NIS              %  0.00   %99 degeri / sinir = 0.01
+  hatasiz                      GPS sapmasi (m)      %  0.00   %99 degeri / sinir = 0.01
+  hatasiz                      yukseklik NIS        %  0.00   %99 degeri / sinir = 0.00
+  hatasiz                      GPS-baro farki (m)   %  0.00   %99 degeri / sinir = 0.00
+  gercekci, tau 30 sn          konum NIS            %  0.00   %99 degeri / sinir = 0.16
+  gercekci, tau 30 sn          hiz NIS              %  0.02   %99 degeri / sinir = 0.25
+  gercekci, tau 30 sn          GPS sapmasi (m)      %  0.68   %99 degeri / sinir = 0.45
+  gercekci, tau 30 sn          yukseklik NIS        %  3.86   %99 degeri / sinir = 0.77
+  gercekci, tau 30 sn          GPS-baro farki (m)   %  4.65   %99 degeri / sinir = 0.50
+  gercekci, tau 100 sn         konum NIS            %  0.00   %99 degeri / sinir = 0.10
+  gercekci, tau 100 sn         hiz NIS              %  0.01   %99 degeri / sinir = 0.25
+  gercekci, tau 100 sn         GPS sapmasi (m)      %  0.80   %99 degeri / sinir = 0.42
+  gercekci, tau 100 sn         yukseklik NIS        %  3.42   %99 degeri / sinir = 0.73
+  gercekci, tau 100 sn         GPS-baro farki (m)   %  3.46   %99 degeri / sinir = 0.47
+  gercekci, tau 300 sn         konum NIS            %  0.00   %99 degeri / sinir = 0.09
+  gercekci, tau 300 sn         hiz NIS              %  0.01   %99 degeri / sinir = 0.25
+  gercekci, tau 300 sn         GPS sapmasi (m)      %  0.00   %99 degeri / sinir = 0.32
+  gercekci, tau 300 sn         yukseklik NIS        %  3.29   %99 degeri / sinir = 0.73
+  gercekci, tau 300 sn         GPS-baro farki (m)   %  3.95   %99 degeri / sinir = 0.45
+
+ROC (k: esik carpani; FPR: saldirisiz 30 sn pencerelerde yanlis alarm orani, TPR: tespit orani)
+  tau 30 | Ani sıçrama    k=0.5: 5.8/95  k=1: 0.0/81  k=2: 0.0/77
+  tau 30 | Yavaş kayma    k=0.5: 5.8/100  k=1: 0.0/97  k=2: 0.0/66
+  tau 30 | Tutarlı kayma  k=0.5: 5.8/76  k=1: 0.0/66  k=2: 0.0/51
+  tau 30 | Yükseklik      k=0.5: 5.8/96  k=1: 0.0/88  k=2: 0.0/70
+  tau 100 | Ani sıçrama    k=0.5: 2.7/97  k=1: 0.0/80  k=2: 0.0/79
+  tau 100 | Yavaş kayma    k=0.5: 2.7/100  k=1: 0.0/95  k=2: 0.0/66
+  tau 100 | Tutarlı kayma  k=0.5: 2.7/76  k=1: 0.0/66  k=2: 0.0/49
+  tau 100 | Yükseklik      k=0.5: 2.7/96  k=1: 0.0/88  k=2: 0.0/69
+  tau 300 | Ani sıçrama    k=0.5: 3.1/96  k=1: 0.0/80  k=2: 0.0/78
+  tau 300 | Yavaş kayma    k=0.5: 3.1/100  k=1: 0.0/100  k=2: 0.0/68
+  tau 300 | Tutarlı kayma  k=0.5: 3.1/75  k=1: 0.0/66  k=2: 0.0/49
+  tau 300 | Yükseklik      k=0.5: 3.1/96  k=1: 0.0/87  k=2: 0.0/68

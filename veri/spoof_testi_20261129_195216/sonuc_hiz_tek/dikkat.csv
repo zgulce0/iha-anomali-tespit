@@ -1,0 +1,21 @@
+gps,test,sinirin_yarisini_gecme_%,yuzde99_deger_sinira_orani
+hatasiz,konum NIS,0.0,0.000701410986158404
+hatasiz,hiz NIS,0.0,0.005057671270496899
+hatasiz,GPS sapmasi (m),0.0,0.010412939119253766
+hatasiz,yukseklik NIS,0.0,0.0005306685287835715
+hatasiz,GPS-baro farki (m),0.0,0.0021939465302283257
+"gercekci, tau 30 sn",konum NIS,0.0,0.15530286831836992
+"gercekci, tau 30 sn",hiz NIS,0.016982850830324598,0.24611582706531454
+"gercekci, tau 30 sn",GPS sapmasi (m),0.6818058823692308,0.45451876793972695
+"gercekci, tau 30 sn",yukseklik NIS,3.856056073505655,0.7738958250552066
+"gercekci, tau 30 sn",GPS-baro farki (m),4.653693163110325,0.49602896518524753
+"gercekci, tau 100 sn",konum NIS,0.0,0.09725360449296666
+"gercekci, tau 100 sn",hiz NIS,0.007856201012857594,0.2453457367747216
+"gercekci, tau 100 sn",GPS sapmasi (m),0.7974949899000081,0.4202119716723258
+"gercekci, tau 100 sn",yukseklik NIS,3.4248190241160215,0.7314593762539816
+"gercekci, tau 100 sn",GPS-baro farki (m),3.4561877392666847,0.46735909693062894
+"gercekci, tau 300 sn",konum NIS,0.0,0.09157331640608916
+"gercekci, tau 300 sn",hiz NIS,0.014441953221105782,0.24632148005551122
+"gercekci, tau 300 sn",GPS sapmasi (m),0.0,0.323900441468968
+"gercekci, tau 300 sn",yukseklik NIS,3.2903664191667654,0.7253133989639253
+"gercekci, tau 300 sn",GPS-baro farki (m),3.952038967658201,0.4464354164967353

@@ -1,0 +1,11 @@
+Motor arizasi sayisi: 24 (her biri: arizanin suresi + bittikten sonraki 5 sn)
+Oynatma: 1 hatasiz + 1 zaman sabiti x 5 gercekci GPS hatasi
+Hiz NIS sinirlari: eski 13.82 (art arda 2), yeni 27.63 (tek olcum)
+
+ARIZADA EN AZ BIR KEZ SPOOFING ALARMI OLAN ARIZA SAYISI:
+  eski kural, hatasiz : 0/24
+  eski kural, gercekci: 0/24
+  yeni kural, hatasiz : 0/24
+  yeni kural, gercekci: 0/24
+
+Ariza sirasinda en yuksek hiz NIS (hatasiz): 1.9

@@ -27,7 +27,7 @@ baglanti_durumu = Gauge('drone_connected', 'Bağlantı durumu (1=bağlı, 0=değ
 spoof_alarm = Gauge('drone_gps_spoofing_alarm', 'GPS spoofing alarmı (1=spoofing şüphesi)', ['drone_id'])
 spoof_aktif = Gauge('drone_gps_spoofing_active', 'Spoofing izlemesi çalışıyor mu (1=evet, 0=kapı kapalı)', ['drone_id'])
 spoof_nis = Gauge('drone_gps_spoof_nis', 'GPS konum yeniliği NIS, son 5 sn en yüksek (chi-kare, sınır 9.21)', ['drone_id'])
-spoof_nis_v = Gauge('drone_gps_spoof_nis_vel', 'GPS hız yeniliği NIS, son 5 sn en yüksek (chi-kare, sınır 13.82, art arda 2 ölçüm)', ['drone_id'])
+spoof_nis_v = Gauge('drone_gps_spoof_nis_vel', 'GPS hız yeniliği NIS, son 5 sn en yüksek (chi-kare, sınır 27.63, tek ölçüm)', ['drone_id'])
 spoof_kayma = Gauge('drone_gps_spoof_drift_m', 'Kestirilen GPS sapması, son 5 sn en yüksek (m, sınır ~7.3)', ['drone_id'])
 spoof_nis_z = Gauge('drone_gps_spoof_nis_alt', 'GPS yükseklik yeniliği NIS, son 5 sn en yüksek (chi-kare 1 sd, sınır 6.63)', ['drone_id'])
 spoof_fark_z = Gauge('drone_gps_spoof_alt_diff_m', 'Kestirilen GPS-barometre yükseklik farkı (mutlak), son 5 sn en yüksek (m, sınır ~11.7)', ['drone_id'])

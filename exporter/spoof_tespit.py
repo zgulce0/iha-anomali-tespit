@@ -17,17 +17,21 @@ Durum x = [kuzey, dogu, v_kuzey, v_dogu, b_kuzey, b_dogu]  (metre, m/s, metre)
 Yenilik nu = olcum - tahmin,  S = H P H' + R,  NIS = nu' S^-1 nu  (2 serbestlik derecesi).
 
 Uc test (herhangi biri alarm acar, alarm kilit_sn saniye acik kalir):
-  hiz   : GPS HIZ yeniligi NIS_v > ESIK_V, art arda 2 olcum. GPS hizi bir anda degisip ivmeolcer
-          bunu gormezse yakalar (konum ve hizi birlikte kaydiran saldiri). Tek olcumluk celiski
-          (ornegin agir motor arizasinin ilk sarsintisi) alarm acmaz.
+  hiz   : GPS HIZ yeniligi NIS_v > ESIK_V, TEK olcum. GPS hizi bir anda degisip ivmeolcer
+          bunu gormezse yakalar (konum ve hizi birlikte kaydiran saldiri).
+          Eskiden "13,82, art arda 2 olcum" idi. Daire ucusunda filtre yeni hiza ilk olcumde buyuk olcude
+          uydugu icin ikinci olcum sinirin altina dusuyor, 0,5 m/s tutarli kayma %22'de kaliyordu; tek olcum
+          kuraliyla %97 (analiz/spoof_roc.py, Aralik 2026). Tek olcumun motor arizasi sarsintisiyla yanlis
+          alarm acip acmadigi ayrica olculdu (spoof_testi.py --ariza, 24 ariza, analiz/ariza_spoof.py):
+          hic alarm yok, en yuksek hiz NIS 1,9.
   anlik : GPS KONUM yeniligi NIS > 9.21, art arda 3 olcum. Ani sicrama.
   yavas : kestirilen GPS hatasi b, alicinin kendi hatasi icin beklenenden buyuk:
           |b|^2 / SIG_B^2 > ESIK_B  (|b| > ~7 m). Yavas kayma b'de birikir.
 
 Esikler ve neden:
   9.21  : chi-kare (2 sd) %99. Art arda 3 olcum sarti tek olcumluk gurultuyu eler.
-  ESIK_V: chi-kare (2 sd) %99.9 = 13.82, art arda 2 olcum: olcum basina yanlis alarm olasiligi
-          ~1e-6 (filtre kalibreyse; 5 Hz'de saatte ~0,02).
+  ESIK_V: chi-kare (2 sd), olasilik 1e-6 = 27.63, tek olcum: olcum basina yanlis alarm olasiligi
+          ~1e-6 (eski kuraldaki %0,1 x %0,1 ile ayni; filtre kalibreyse; 5 Hz'de saatte ~0,02).
   ESIK_B: chi-kare (2 sd) %99.99 = 18.42.
 
 Yukseklik (irtifa) spoofing'i: IrtifaDedektor (asagida). GPS'in bildirdigi yukseklik, barometre ve IMU'nun
@@ -52,7 +56,7 @@ import numpy as np
 G = 9.80665
 M_DERECE = 111320.0          # 1 derece enlem ~ 111.32 km
 CHI2_99_2SD = 9.21
-ESIK_V = 13.82
+ESIK_V = 27.63              # eski kural: 13.82, art arda 2 olcum (ayni 1e-6)
 SIG_A_SEYREK = 1.0           # iki GPS olcumu arasinda ivme ornegi azsa tahmin bu kadar belirsiz sayilir (m/s2)
 ESIK_B = 18.42
 # Yukseklik testi (1 serbestlik derecesi)
@@ -66,7 +70,7 @@ SIG_BZ = 3.0
 
 class SpoofDedektor:
     def __init__(self, sig_a=0.1, sig_w=0.15, sig_v=0.05, sig_b=1.7, tau_b=300.0,
-                 esik_v=ESIK_V, esik_b=ESIK_B, sifirla_sn=0.8, anlik_n=3, hiz_n=2, kilit_sn=10.0, k_a=0.15):
+                 esik_v=ESIK_V, esik_b=ESIK_B, sifirla_sn=0.8, anlik_n=3, hiz_n=1, kilit_sn=10.0, k_a=0.15):
         """sig_a: IMU ivme belirsizligi (m/s2), sig_w: GPS konum titresimi (m), sig_v: GPS hiz gurultusu (m/s),
         sig_b / tau_b: GPS'in yavas gezinen hatasi (m / sn)."""
         self.sig_a, self.sig_b, self.tau_b, self.k_a = sig_a, sig_b, tau_b, k_a
