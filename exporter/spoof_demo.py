@@ -25,6 +25,8 @@ Menu:
     4  yukseklik          GPS yuksekligi bir anda 10 m yukari
     5  yavas yukseklik    GPS yuksekligi 0,5 m/s ile yukari kayar
     6  kucuk sicrama      GPS 1 m kuzeye (bilerek: sistemin sinirinin altinda, alarm BEKLENMEZ)
+    7  kalici sicrama     GPS 10 m kuzeye sicrar ve 60 sn orada KALIR (bilinen acik: alarm ~31 sn'de
+                          kapanir, GPS hala yanlis; duzeltilmeden once gostermek icin)
     h  hepsi sirayla (1-5)
     i  inis ve cikis
 
@@ -60,7 +62,10 @@ SALDIRILAR = [
     ('4', 'Yükseklik sıçraması: GPS yüksekliği bir anda 10 m yukarı', 'irtifa_ani', 10.0, 15, 'yükseklik testi, ~0,6 sn'),
     ('5', 'Yavaş yükseklik kayması: 0,5 m/s yukarı', 'irtifa_yavas', 0.5, 40, 'yükseklik testi, ~24 sn'),
     ('6', 'Küçük sıçrama: GPS 1 m kuzeye (sınırın altında)', 'ani', 1.0, 15, 'alarm BEKLENMEZ: GPS\'in normal hatası kadar'),
+    ('7', 'Kalıcı sıçrama: GPS 10 m kuzeye sıçrar ve 60 sn orada kalır', 'kalici', 10.0, 60,
+     'alarm ~0,6 sn\'de açılır, ~31 sn\'de KAPANIR (saldırı sürerken; bilinen açık)'),
 ]
+KALICI_DONUS_IZLE_SN = 5                    # kalici sicramada GPS geri donunce alarmin yeniden acilip acilmadigi bu kadar izlenir
 SIFIRLA = [('SIM_GPS1_GLTCH_X', 0.0), ('SIM_GPS1_GLTCH_Y', 0.0), ('SIM_GPS1_GLTCH_Z', 0.0),
            ('SIM_GPS1_GLTV_X', 0.0), ('SIM_GPS1_GLTV_Y', 0.0), ('SIM_GPS1_GLTV_Z', 0.0)]
 MESAJ_HIZLARI = {24: 10, 33: 10, 164: 5}    # GPS_RAW_INT, GLOBAL_POSITION_INT, SIMSTATE (exporter da ayni hizlari ister)
@@ -281,7 +286,7 @@ def in_ve_kapat():
 # ---------------------------------------------------------------------------
 def parametreler(tip, m):
     """m metre (ya da m/s) -> SITL parametreleri. Yatay saldirilar hep kuzeye."""
-    if tip in ('ani', 'yavas'):
+    if tip in ('ani', 'yavas', 'kalici'):
         return [('SIM_GPS1_GLTCH_X', m * M_DERECE), ('SIM_GPS1_GLTCH_Y', 0.0)]
     if tip == 'tutarli':
         return [('SIM_GPS1_GLTV_X', m), ('SIM_GPS1_GLTV_Y', 0.0)]
@@ -328,6 +333,8 @@ def saldiri(tus):
         param_ayarla(parametreler(tip, deger))
     t0 = time.monotonic()
     alarm_sn = None
+    kapanma_sn = None                       # alarm saldiri SURERKEN kapandiysa ne zaman
+    onceki_alarm = None
     son_yazi = -1.0
     gercek0 = son['gercek']
     en_cok = 0.0
@@ -345,6 +352,14 @@ def saldiri(tus):
                 alarm_sn = t
                 yaz(f'>>> BİZİM SİSTEM ALARM VERDİ: saldırı başladıktan {t:.1f} sn sonra '
                     f'(GPS\'in kayması o anda ~{kayma:.1f} m) <<<')
+            elif onceki_alarm and alarm is False and kapanma_sn is None:
+                kapanma_sn = t
+                yaz(f'>>> ALARM KAPANDI: saldırı başladıktan {t:.1f} sn sonra. AMA SALDIRI SÜRÜYOR: '
+                    f'GPS hâlâ {kayma:.0f} m yanlış, sistem "normal" diyor. <<<')
+            elif kapanma_sn is not None and alarm and not onceki_alarm:
+                yaz(f'>>> alarm saldırı sürerken yeniden açıldı ({t:.1f} sn) <<<')
+            if alarm is not None:
+                onceki_alarm = alarm
             if t - son_yazi >= 1.0:
                 son_yazi = t
                 durum = ('okunamadı (exporter kapalı?)' if alarm is None else
@@ -359,11 +374,31 @@ def saldiri(tus):
     finally:
         param_ayarla(SIFIRLA)
     yaz('Saldırı geri alındı: GPS doğruyu söylüyor (bu da ters yönde bir sıçrama).')
+    donus_sn = None
+    if tip == 'kalici':
+        # GPS sahte yerden gercek yere geri sicradi; sistem bunu yeni bir sicrama olarak goruyor mu?
+        yaz(f'GPS gerçek yerine döndü. {KALICI_DONUS_IZLE_SN} sn boyunca alarmın yeniden açılıp açılmadığına bakılıyor...')
+        t1 = time.monotonic()
+        while time.monotonic() - t1 < KALICI_DONUS_IZLE_SN:
+            alarm, _ = sistem_durumu()
+            if alarm and (kapanma_sn is not None or onceki_alarm is False):
+                donus_sn = time.monotonic() - t1
+                yaz(f'>>> geri dönüşte alarm yeniden açıldı: {donus_sn:.1f} sn sonra <<<')
+                break
+            time.sleep(0.25)
     yaz('Bundan sonra haritadaki "GPS\'in hatası" 0 m gösterir; alarm yine de son belirtiden 30 sn sonraya kadar açık kalır (bilerek).')
     if alarm_sn is None:
         yaz('SONUÇ: bizim sistem alarm VERMEDİ.' + (' (Beklenen buydu.)' if 'BEKLENMEZ' in beklenen else ''))
     else:
         yaz(f'SONUÇ: bizim sistem {alarm_sn:.1f} sn\'de yakaladı. (Süre, ekranı yarım saniyede bir okuduğumuz için yaklaşıktır.)')
+    if tip == 'kalici' and alarm_sn is not None:
+        if kapanma_sn is not None:
+            yaz(f'AÇIK: alarm {kapanma_sn:.0f}. saniyede kapandı; saldırının son {sure - kapanma_sn:.0f} sn\'sinde '
+                f'GPS {deger:.0f} m yanlışken sistem "normal" dedi.')
+        else:
+            yaz('Alarm saldırı boyunca açık kaldı (beklenmiyordu; birlikte bakalım).')
+        if donus_sn is None:
+            yaz(f'Geri dönüşte {KALICI_DONUS_IZLE_SN} sn içinde yeni alarm görülmedi.')
     if gercek0 is not None and tip not in ('irtifa_ani', 'irtifa_yavas'):
         yaz(f'ArduPilot sahte GPS\'e inandığı için drone saldırı sırasında gerçekte en çok {en_cok:.1f} m yer değiştirdi.')
     alarm_kapanana_kadar_bekle('Sonraki saldırıya hazırlık')
