@@ -40,6 +40,12 @@ Kullanim (proje kokunden):
                       Cikti 'sonuc_hiz_eski' klasorune yazilir. (Ikisinde de sans eseri alarm olasiligi
                       milyonda 1: %0,1 x %0,1 = 27,63'un tek olcumluk olasiligi.)
     --hiz-tek-olcum:  yeni kuralla oynatir (artik varsayilanla ayni); cikti 'sonuc_hiz_tek'.
+
+    Sari uyari (Aralik 2026): dedektor geri alinmamis GPS sicramasini not eder (spoof_tespit.py). GPS'in geri
+    donusu kirmizi alarm acmaz (o adimlarda konum ve sapma testleri bastirilir: 'bastir' kolonu).
+    Secenek verilmezse cikti 'sonuc_sari' klasorune yazilir. ozet.txt'de ayrica: sari uyarinin saldirisiz
+    zamanda acik kaldigi sure ve her acilisin oncesindeki saldiri. Karsilastirma: 'sonuc_hiz_tek' ayni hiz
+    kuraliyla, sari uyari ve bastirma OLMADAN uretildi.
 """
 import argparse
 import gzip
@@ -216,11 +222,12 @@ def oynat(msj, hata=None):
                 z = iz.son_z
                 kayit.append((w, t, not onceki_aktif, s['nis'], s['nis_v'], s['sapma'],
                               iz.imu_sayisi < iz.MIN_IMU, z['nis_z'] if z else 0.0, z['fark_z'] if z else 0.0,
-                              s['anlik'], s['hiz'], s['yavas'], s['irtifa']))
+                              s['anlik'], s['hiz'], s['yavas'], s['irtifa'],
+                              s.get('kayik_m', 0.0), s.get('kayik_uyari', False), s.get('bastir', False)))
             if not ayni:
                 onceki_aktif = s is not None
     return pd.DataFrame(kayit, columns=['w', 't', 'basla', 'nis', 'nis_v', 'sapma', 'seyrek', 'nis_z', 'fark_z',
-                                        'anlik', 'hiz', 'yavas', 'irtifa'])
+                                        'anlik', 'hiz', 'yavas', 'irtifa', 'kayik_m', 'kayik_uyari', 'bastir'])
 
 
 # ---------------------------------------------------------------------------
@@ -237,9 +244,12 @@ def kararlar(d, k):
     """Her GPS adiminda hangi test tetiklendi (k: esik carpani). Sozluk: test adi -> bool dizi."""
     det, dz = ST.SpoofDedektor(), ST.IrtifaDedektor()
     basla = d.basla.values
-    anlik = _seri(d.nis.values > ST.CHI2_99_2SD * k, basla) >= det.anlik_n
+    # bastir: GPS'in geri donusu (geri alinmamis sicramayi sifirlayan sicrama); dedektor o adimlarda konum ve
+    # sapma testiyle alarm acmaz. Bastirma anlari k'dan bagimsiz alinir (oynatmadaki gibi).
+    bastir = d.bastir.values
+    anlik = (_seri(d.nis.values > ST.CHI2_99_2SD * k, basla) >= det.anlik_n) & ~bastir
     hiz = _seri((d.nis_v.values > det.esik_v * k) & ~d.seyrek.values, basla) >= det.hiz_n
-    yavas = (d.sapma.values / det.sig_b) ** 2 > det.esik_b * k
+    yavas = ((d.sapma.values / det.sig_b) ** 2 > det.esik_b * k) & ~bastir
     z_anlik = _seri(d.nis_z.values > dz.esik_z * k, basla) >= dz.anlik_n
     z_yavas = (d.fark_z.values / dz.sig_bz) ** 2 > dz.esik_bz * k
     return {'anlik': anlik, 'hiz': hiz, 'yavas': yavas, 'irtifa': z_anlik | z_yavas}
@@ -321,7 +331,19 @@ def kosu(arg):
         v = deger.values[temiz]
         oran[ad] = (float((v > 0.5 * sinir).mean()) if len(v) else np.nan,
                     float(np.percentile(v, 99) / sinir) if len(v) else np.nan)
-    return tau, tohum, dict(sonuclar=sonuclar, uyum=uyum, dikkat=oran, adim=len(d))
+    # sari uyari saldirisiz zamanda: toplam sure ve her acilis (baslangic, buyukluk, oncesindeki son saldiri)
+    w, ku = d.w.values, d.kayik_uyari.values
+    acilis = np.nonzero(ku & ~np.concatenate([[False], ku[:-1]]))[0]
+    saldirilar = et[~et.tip.isin(['normal', 'toparlanma'])]
+    olaylar = []
+    for j in acilis:
+        once = saldirilar[saldirilar.bas_w <= w[j]]
+        son_s = f'{once.iloc[-1].tip} {once.iloc[-1].deger:g}' if len(once) else '-'
+        bit = j + int(np.argmax(~ku[j:])) if (~ku[j:]).any() else len(ku)
+        olaylar.append(dict(bas_w=float(w[j]), sure_sn=float(w[bit - 1] - w[j]), m=float(d.kayik_m.values[j:bit].max()),
+                            temiz_sn=0.2 * float((ku & temiz)[j:bit].sum()), onceki_saldiri=son_s))
+    sari = dict(temiz_sn=0.2 * float((ku & temiz).sum()), olaylar=olaylar, klasor=os.path.basename(klasor.rstrip('/')))
+    return tau, tohum, dict(sonuclar=sonuclar, uyum=uyum, dikkat=oran, adim=len(d), sari=sari)
 
 
 # ---------------------------------------------------------------------------
@@ -505,7 +527,7 @@ def main():
             kosular.append(r)
             print(f'    {i}/{len(isler)}', end='\r', flush=True)
     print()
-    cikti = os.path.join(a.klasor[0], {'eski': 'sonuc_hiz_eski', 'tek': 'sonuc_hiz_tek'}.get(a.hiz_secim, 'sonuc'))
+    cikti = os.path.join(a.klasor[0], {'eski': 'sonuc_hiz_eski', 'tek': 'sonuc_hiz_tek'}.get(a.hiz_secim, 'sonuc_sari'))
     os.makedirs(cikti, exist_ok=True)
 
     t = tablo(et, kosular, ap)
@@ -557,6 +579,17 @@ def main():
         yaz('\nYANLIS ALARM (saldirisiz ucus, k = 1)')
         for r in ya.itertuples():
             yaz(f'  {r.gps:28s} {r.temiz_saat:6.2f} saat  saatte {r.saatte:5.2f}  pencere orani %{100 * r.pencere_orani:5.2f}  {r.hangi_test or ""}')
+        sr = [(t_, o, s['sari']) for t_, o, s in kosular if s is not None and 'sari' in s]
+        if sr:
+            yaz('\nSARI UYARI ("GPS sicramasi geri alinmadi"), sinir %.1f m' % ST.SAPMA_SINIRI)
+            for t_, o, x in sr:
+                ad = 'hatasiz' if t_ is None else f'tau {t_:g} tohum {o}'
+                yaz(f"  {x['klasor']} {ad:22s} saldirisiz zamanda acik: {x['temiz_sn']:7.1f} sn, "
+                    f"acilis sayisi {len(x['olaylar'])}")
+                if t_ is None:
+                    for e in x['olaylar']:
+                        yaz(f"      w={e['bas_w']:8.1f}  {e['m']:5.1f} m  {e['sure_sn']:6.1f} sn "
+                            f"(saldirisiz kismi {e['temiz_sn']:6.1f} sn)  oncesindeki saldiri: {e['onceki_saldiri']}")
         yaz('\nTESPIT (k = 1)')
         yaz(md)
         yaz('\nDIKKAT SEVIYESI ICIN: saldirisiz ucusta testin sinirinin yarisini gecme orani')

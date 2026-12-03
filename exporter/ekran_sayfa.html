@@ -770,8 +770,9 @@ function kahramanCiz(d){
     if (d.dikkat){ ek = "Ayrıca: " + d.dikkat.kisa + " (GPS olayına bağlı, 5 sn'den uzun sürerse arıza alarmı olur)."; ekDikkat = true; }
   } else if (k === "dikkat"){
     etiket = "DİKKAT";
-    alt = "GPS olayından hemen sonra";
-    cipler = chipHtml("SÜRE SINIRI", "5 sn") + chipHtml("SONRA", "arıza alarmı");
+    alt = d.dikkat_alt || "GPS olayından hemen sonra";
+    cipler = d.dikkat_cipler ? d.dikkat_cipler.map((c, i) => chipHtml(c[0], c[1], i === 0 ? "k" : "")).join("")
+                             : chipHtml("SÜRE SINIRI", "5 sn") + chipHtml("SONRA", "arıza alarmı");
   } else if (k === "normal"){
     etiket = "İZLENİYOR";
     alt = u && u.son_alarm ? "son alarm " + u.son_alarm.bit + " · " + u.son_alarm.etiket + " " + u.son_alarm.sure_sn + " sn" : (u ? "bu uçuşta alarm yok" : "");

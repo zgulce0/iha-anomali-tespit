@@ -257,6 +257,7 @@ class EkranDurumu:
         self.alarm_olayi = None           # sürmekte olan model alarmının olay kaydı
         self.alarm_olayi_skor = None      # olay satırındaki açıklamanın skoru (yoksa henüz net açıklama yok)
         self.jam_olayi = None             # sürmekte olan jamming olayı
+        self.kayik_olayi = None           # sürmekte olan "GPS sıçraması geri alınmadı" (sarı) olayı
         self.alarm_baslangic = None
         self.uyari_verildi = False
         self.gps_son = None               # GPS alarmının (jamming/spoofing) en son görüldüğü an
@@ -278,7 +279,8 @@ class EkranDurumu:
                                'cumle': 'İHA verisi gelmiyor. SITL açık mı?',
                                'aciklama': None, 'skor': None, 'alarm_suresi_sn': None, 'oneri': None})
 
-    def guncelle(self, saat, son, mod, sebep, skor, alarm, jam_aktif, uydu, fix, tur_kural=None, spoof=None, konum=None):
+    def guncelle(self, saat, son, mod, sebep, skor, alarm, jam_aktif, uydu, fix, tur_kural=None, spoof=None, konum=None,
+                 gps_kayik=None):
         """
         saat     : datetime (olay saatleri için)
         son      : exporter'daki "defter" ('armed','irtifa','voltaj','akim','m1'..'m4'; isteğe bağlı
@@ -293,6 +295,8 @@ class EkranDurumu:
         konum    : rapordaki yol haritası için {'gercek','gps','son_guvenilir'} (harita.HaritaDurumu.konum_ozeti())
         spoof    : GPS spoofing alarmı varsa spoof_tespit.spoofing_aciklama() sözlüğü, yoksa None.
                    Ekranda jamming ile aynı "GPS alarmı" yerini kullanır; ikisi birden varsa jamming gösterilir.
+        gps_kayik: GPS sıçraması geri alınmadıysa spoof_tespit.kayik_aciklama() sözlüğü, yoksa None.
+                   Kırmızı GPS alarmı yokken SARI "dikkat" olarak gösterilir (Telegram'a gitmez).
         """
         aciklama = None
         if sebep is None and skor is not None:
@@ -337,6 +341,7 @@ class EkranDurumu:
             gecici = model_alarm and self.model_gps_bagli
 
             self._olaylari_isle(s, alarm, aciklama, jam_aktif, jam, gecici, saat)
+            self._kayik_olayi_isle(s, gps_kayik)
             self._ucus_isle(saat, son, alarm, skor, aciklama, jam_aktif, jam, uydu, fix, gecici, konum)
             dikkat = {'baslik': GPS_BAGLI['baslik'], 'kisa': GPS_BAGLI['kisa']} if gecici else None
             if model_alarm and not gecici:
@@ -346,6 +351,8 @@ class EkranDurumu:
                     self.alarm_baslangic = self.model_bas or saat
             elif jam_aktif:
                 durum, baslik, cumle, oneri = 'jamming', jam['baslik'], jam['cumle'], jam['oneri']
+            elif gps_kayik is not None:
+                durum, baslik, cumle, oneri = 'dikkat', gps_kayik['baslik'], gps_kayik['cumle'], gps_kayik['oneri']
             elif gecici:
                 durum, baslik, cumle, oneri = 'dikkat', GPS_BAGLI['baslik'], GPS_BAGLI['cumle'], GPS_BAGLI['oneri']
             elif sebep == 'motorlar kapali':
@@ -375,6 +382,9 @@ class EkranDurumu:
                 'uydu': uydu, 'fix': fix, 'sebep': sebep, 'skor': skor,
                 'aciklama': aciklama, 'jamming': jam, 'alarm_suresi_sn': sure, 'oneri': oneri,
                 'dikkat': dikkat,
+                # sarı durumun alt satırı ve çipleri (yoksa sayfa GPS'e bağlı kısa sapmanın varsayılanlarını kullanır)
+                'dikkat_alt': gps_kayik['alt'] if (durum == 'dikkat' and gps_kayik is not None) else None,
+                'dikkat_cipler': gps_kayik['cipler'] if (durum == 'dikkat' and gps_kayik is not None) else None,
                 'rejim': aciklama['rejim'] if aciklama else None,
                 'olaylar': [{k: v for k, v in o.items() if k != 't'} for o in self.olaylar],
                 'ucus': (dict(u.ozet(), segmentler=u.segmentler()) if u else None),
@@ -460,6 +470,19 @@ class EkranDurumu:
             self.jam_olayi['durum'] = 'bitti'
             self.jam_olayi['bitis'] = s
             self.jam_olayi = None
+
+    def _kayik_olayi_isle(self, s, gps_kayik):
+        """Sarı uyarı için olay satırı: başlayınca aç, kalkınca kapat."""
+        if gps_kayik is not None and self.kayik_olayi is None:
+            self.kayik_olayi = {'saat': s, 'tur': gps_kayik['baslik'], 'ne': gps_kayik['kisa'],
+                                'durum': 'devam', 'bitis': None, 'dikkat': True}
+            self._ekle(self.kayik_olayi)
+        elif gps_kayik is not None:
+            self.kayik_olayi['ne'] = gps_kayik['kisa']
+        elif self.kayik_olayi is not None:
+            self.kayik_olayi['durum'] = 'bitti'
+            self.kayik_olayi['bitis'] = s
+            self.kayik_olayi = None
 
     def _ekle(self, olay):
         self.olaylar.insert(0, olay)

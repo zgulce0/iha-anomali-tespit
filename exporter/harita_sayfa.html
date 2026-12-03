@@ -477,7 +477,7 @@ function ciz() {
   if (ana && !ilkUcus && zemin != null) { ilkUcus = true; kameraUygula(); }
 }
 
-const KILIT_SN = 30;   // alarm, son belirtiden bu kadar sonra kapanır (exporter'daki SPOOF_TUTMA_SN)
+const KILIT_SN = 30;   // alarm, açıldığı andan en az bu kadar açık kalır (exporter'daki SPOOF_TUTMA_SN)
 function panel(v, d, ana, hata) {
   const hap = $("d-hap");
   const dikey = v.gps_dikey_hatasi_m;
@@ -488,16 +488,18 @@ function panel(v, d, ana, hata) {
   let sinif = "", metin = "NORMAL", baslik = "Uçuş normal", cumle = "Araç ve GPS birbiriyle uyumlu.";
   if (!ana) { sinif = "gri"; metin = "BEKLENİYOR"; baslik = "Araç verisi bekleniyor"; cumle = "Simülatör ve exporter çalışınca araç haritada görünür."; }
   else if (duzeldi) { sinif = "dikkat"; metin = "GPS DÜZELDİ"; baslik = "Saldırı bitti, GPS yeniden doğru";
-    cumle = "Alarm, son belirtiden " + KILIT_SN + " sn sonra kendiliğinden kapanır: saldırgan kısa bir ara verip yeniden başlarsa tek olay sayılsın diye."; }
+    cumle = "Alarm, açıldığı andan en az " + KILIT_SN + " sn açık kalır (Prometheus ve Telegram görsün diye); GPS döndüğü için bundan fazla beklemez."; }
   else if (d.spoof) { sinif = "alarm"; metin = "GPS SPOOFING"; baslik = "GPS konumuna güvenme";
     cumle = "GPS'in söylediği yer ile ivmeölçerin gördüğü hareket uyuşmuyor. Yeşil iğne, alarmdan hemen önceki son güvenilir konum."; }
+  else if (d.kayik != null) { sinif = "dikkat"; metin = "DİKKAT · GPS KAYIK"; baslik = "GPS sıçraması geri alınmadı";
+    cumle = "GPS " + tr(d.kayik, 1) + " m sıçradı ve geri dönmedi; ivmeölçer bu hareketi görmedi. Ya saldırı sürüyor ya da önceki konum yanlıştı. Konumu başka bir kaynakla doğrula."; }
   else if (d.jam) { sinif = "dikkat"; metin = "GPS JAMMING"; baslik = "GPS sinyali bozuluyor"; cumle = "Uydu sayısı ya da konum çözümü düştü."; }
   else if (d.model) { sinif = "alarm"; metin = "ARIZA"; baslik = d.baslik || "Arıza";
     cumle = d.tur && d.tur.startsWith("motor") ? "Haritadaki drone'da arızalı motorun pervanesi kırmızı." : "Ayrıntı için operatör ekranına bak."; }
   else if (!d.armed) { sinif = "gri"; metin = "YERDE"; baslik = "Motorlar kapalı"; cumle = "Kalkışta izler sıfırlanır."; }
   hap.className = "hap " + sinif; hap.textContent = metin;
   $("d-baslik").textContent = baslik; $("d-cumle").textContent = cumle;
-  const hataGoster = v.simulasyon && toplam != null && (d.spoof || toplam > 1.5);
+  const hataGoster = v.simulasyon && toplam != null && (d.spoof || d.kayik != null || toplam > 1.5);
   const kutu = $("d-hata");
   kutu.hidden = !hataGoster;
   kutu.className = "hata-kutu" + (duzeldi ? " sari" : "");
