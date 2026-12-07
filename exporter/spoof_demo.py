@@ -26,7 +26,8 @@ Menu:
     5  yavas yukseklik    GPS yuksekligi 0,5 m/s ile yukari kayar
     6  kucuk sicrama      GPS 1 m kuzeye (bilerek: sistemin sinirinin altinda, alarm BEKLENMEZ)
     7  kalici sicrama     GPS 10 m kuzeye sicrar ve 60 sn orada KALIR. Kirmizi alarm ~31 sn'de kapanir,
-                          ekran SARI olur ("GPS sicramasi geri alinmadi"); GPS donunce sari kalkar, yeni alarm yok
+                          ekran SARI olur ("GPS sicramasi geri alinmadi"); GPS donunce sari kalkar, donus sicramasi
+                          yine kirmizi alarm acar (bilerek: kacirmaktansa fazladan alarm)
     8  uzun tutarli kayma konum ve hiz birlikte 0,5 m/s kuzeye, 60 sn. Supheli acik: hiz testi yalniz ilk
                           olcumde tetiklenir, kirmizi alarm ~30 sn'de kapanabilir (saldiri surerken)
     h  hepsi sirayla (1-5)
@@ -65,7 +66,7 @@ SALDIRILAR = [
     ('5', 'Yavaş yükseklik kayması: 0,5 m/s yukarı', 'irtifa_yavas', 0.5, 40, 'yükseklik testi, ~24 sn'),
     ('6', 'Küçük sıçrama: GPS 1 m kuzeye (sınırın altında)', 'ani', 1.0, 15, 'alarm BEKLENMEZ: GPS\'in normal hatası kadar'),
     ('7', 'Kalıcı sıçrama: GPS 10 m kuzeye sıçrar ve 60 sn orada kalır', 'kalici', 10.0, 60,
-     'alarm ~0,5 sn\'de; ~31 sn\'de kırmızı kapanır, SARI uyarı GPS dönene kadar kalır; dönüşte yeni alarm yok'),
+     'alarm ~0,5 sn\'de; ~31 sn\'de kırmızı kapanır, SARI uyarı GPS dönene kadar kalır; dönüşte sarı kalkar, kırmızı yine açılır (bilerek)'),
     ('8', 'Uzun tutarlı kayma: konum ve hız birlikte 0,5 m/s kuzeye, 60 sn', 'tutarli', 0.5, 60,
      'hız testi ~0,3 sn; ~15 sn\'de SARI "GPS kaymaya devam ediyor", ~30 sn\'de kırmızı kapanır, sarı GPS dönene kadar kalır; dönüşte yeni alarm yok'),
 ]
@@ -250,13 +251,23 @@ def merkeze_don():
                 mavutil.mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, 0b0000111111111000,
                 merkez['konum'][0], merkez['konum'][1], IRTIFA, 0, 0, 0, 0, 0, 0, 0, 0)
             son_gonderim = time.monotonic()
-        d = mesafe_m(son['konum'], merkez['konum'])
+        # Gercek konuma bak (simulasyon biliyor): GPS donunce ArduPilot bunu bir sure "GPS Glitch" sayip eski,
+        # yanlis konumuna inanmaya devam edebiliyor; kendi konumuna gore "vardim" der ama drone gercekte uzakta
+        # kalir (8 Aralik 2026, secenek 8: "donuldu" dedi, gercekte 30 m uzaktaydi). Hedefi tekrar tekrar gondererek
+        # ArduPilot GPS'i yeniden kabul edene kadar beklenir.
+        d = mesafe_m(son['gercek'], merkez['gercek'])
+        if d is None:
+            d = mesafe_m(son['konum'], merkez['konum'])
         if d is not None and d < MERKEZ_TOLERANS_M:
             break
         time.sleep(0.25)
     time.sleep(3)
     g = mesafe_m(son['gercek'], merkez['gercek'])
-    yaz('   kalkış noktasına dönüldü' + (f' (gerçek konum kalkış noktasına {g:.1f} m).' if g is not None else '.'))
+    if g is not None and g >= MERKEZ_TOLERANS_M:
+        yaz(f'   UYARI: 60 sn içinde kalkış noktasına dönülemedi (gerçek konum {g:.1f} m uzakta); ArduPilot GPS\'i '
+            'henüz yeniden kabul etmemiş olabilir. Sonraki saldırıdan önce biraz bekle.')
+    else:
+        yaz('   kalkış noktasına dönüldü' + (f' (gerçek konum kalkış noktasına {g:.1f} m).' if g is not None else '.'))
 
 
 def havalan():
@@ -437,6 +448,8 @@ def saldiri(tus):
             yaz('Kırmızı alarm saldırı boyunca açık kaldı.')
         if donus_sn is None:
             yaz(f'Geri dönüşte {KALICI_DONUS_IZLE_SN} sn içinde yeni alarm açılmadı (beklenen buydu).')
+        else:
+            yaz('Geri dönüşte kırmızı alarm açıldı (beklenmiyordu; birlikte bakalım).')
         if sari_acildi_sn is not None:
             yaz('UYARI: geri dönüşte sarı uyarı açıldı (beklenmiyordu; birlikte bakalım).')
     if tip != 'kalici':
@@ -455,7 +468,10 @@ def saldiri(tus):
         elif kapanma_sn is not None:
             yaz(f'AÇIK: sarı uyarı görülmedi; saldırının son {sure - kapanma_sn:.0f} sn\'sinde sistem "normal" dedi.')
         if donus_sn is None:
-            yaz(f'Geri dönüşte {KALICI_DONUS_IZLE_SN} sn içinde yeni alarm açılmadı (beklenen buydu).')
+            yaz(f'Geri dönüşte {KALICI_DONUS_IZLE_SN} sn içinde yeni alarm açılmadı.')
+        else:
+            yaz('Geri dönüşte kırmızı alarm açıldı (bilerek: sistem dönüşü yeni bir sıçramadan ayırt edemez; '
+                'kaçırmaktansa fazladan alarm).')
         if sari_bas is not None and sari_kalkti_sn is None:
             yaz('UYARI: sarı uyarı dönüşten sonra kalkmadı (beklenmiyordu; birlikte bakalım).')
     if gercek0 is not None and tip not in ('irtifa_ani', 'irtifa_yavas'):

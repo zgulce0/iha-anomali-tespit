@@ -36,8 +36,8 @@ Geri alinmamis sicrama (SARI uyari, alarm degil; Aralik 2026):
   olmaliydi"; GPS'in yeni yeriyle farki). Not tutulurken gelen sonraki sicramalar nota eklenir
   (5 m + 5 m parcali sicrama 10 m olur). |not| > SAPMA_SINIRI (~7,3 m) iken SARI uyari: "GPS sicramasi geri
   alinmadi". Uyari, GPS geri donunce (ters sicrama notu sinirin altina indirir) ya da izleme kesilince
-  (inis) kalkar. GPS'in geri donusu yeni bir saldiri belirtisi sayilmaz: o sicrama sirasinda konum (anlik)
-  ve sapma (yavas) testleri kirmizi alarm acmaz.
+  (inis) kalkar. Konumun geri donusunde kirmizi alarm YINE acilir (bilerek): bir sicramanin "donus" mu yoksa
+  eski bir notu tesadufen sifirlayan yeni bir saldiri mi oldugu ayirt edilemez (bkz. asagidaki hiz notu).
   Kirmizi alarmi hiz testi ya da yavas kayma actiysa not TUTULMAZ, ve o alarm surerken gelen sicramalar
   acik bir nota da EKLENMEZ: tutarli/yavas kaymada filtrenin kendi konumu da saldiriyla kayar; saldiri bitince
   GPS'in geri donusu sicrama gibi gorunur (ilk surumde not bu donuslerle 491 m'ye buyudu: analiz/sari_iz.py,
@@ -238,27 +238,6 @@ class SpoofDedektor:
                 self.son_sicrama = t
             self.son_asim = t
         self.nis_onceki = nis
-        if nis > CHI2_99_2SD:
-            self.asim += 1
-            if self.asim_bas is None:
-                self.asim_bas = t
-                p0, b0 = x_once[0:2].copy(), x_once[4:6].copy()
-                acikti = t <= self.kilit_bitis
-                # acik alarm bir kayma saldirisi mi: alarmi hiz/sapma testi acti ya da alarm surerken hiz testi
-                # tetiklendi (ust uste binen saldirilar: ornegin onceki sicramanin alarmi surerken tutarli kayma)
-                kayma_alarmi = acikti and (self.son_tetik in ('hiz', 'yavas') or self.alarm_hiz)
-                self._on = (t, p0, x_once[2:4].copy(), b0, acikti, self.son_sicrama == t, kayma_alarmi)
-                # Sari uyari varken gelen sicrama notu sinirin altina indiriyorsa: GPS geri donuyor
-                ilk = zp - (p0 + b0)
-                s_ = self.sapma_siniri
-                self.donus_olayi = ((self._kv() > s_ and float(np.hypot(*(self.kayik_v + ilk))) <= s_) or
-                                    (self._kp() > s_ and float(np.hypot(*(self.kayik + ilk))) <= s_))
-        else:
-            self.asim, self.asim_bas = 0, None
-            self._on = None
-            self.donus_olayi = False
-        bastir = self.donus_olayi
-        anlik = self.asim >= self.anlik_n and not bastir   # tek bir gurultu sicramasi degil, art arda 3 olcum
         # Ivme verisi seyrekse hiz testi karar vermez: IMU'nun gormedigi bir sarsinti saldiri sanilmasin.
         self.asim_v = self.asim_v + 1 if (nis_v > self.esik_v and not imu_seyrek) else 0
         hiz = self.asim_v >= self.hiz_n
@@ -275,10 +254,39 @@ class SpoofDedektor:
             if float(np.hypot(*self.v_pencere['taban'])) > 0 and float(np.hypot(*aday)) < V_DONUS:
                 self.v_not = np.zeros(2)             # GPS hizi geri dondu: kirmizi alarm acmaz
                 hiz, bastir_v = False, True
-            else:
+            elif nis <= CHI2_99_2SD and self.asim == 0:
+                # Tutarli kaymanin imzasi: hiz celisiyor ama konum tutarli. Konum da sicradiysa (sicrama, bir
+                # saldirinin donusu, ArduPilot'un o ana tepkisi) hiz notu tutulmaz: o anki hiz farki gercek
+                # manevrayi da icerebilir ve not hic kapanmayabilir (hover kaydi, yavas 1 m/s'nin donusu,
+                # 8 Aralik 2026: 0,39 m/s'lik sahte not ucus sonuna kadar 5832 m birikti).
                 if not self.vnot_aktif:              # hiz notu basliyor
                     self.kayik_v, self.vnot_aktif = np.zeros(2), True
                 self.v_not = aday
+        if nis > CHI2_99_2SD:
+            self.asim += 1
+            if self.asim_bas is None:
+                self.asim_bas = t
+                p0, b0 = x_once[0:2].copy(), x_once[4:6].copy()
+                acikti = t <= self.kilit_bitis
+                # acik alarm bir kayma saldirisi mi: alarmi hiz/sapma testi acti ya da alarm surerken hiz testi
+                # tetiklendi (ust uste binen saldirilar: ornegin onceki sicramanin alarmi surerken tutarli kayma)
+                kayma_alarmi = acikti and (self.son_tetik in ('hiz', 'yavas') or self.alarm_hiz)
+                self._on = (t, p0, x_once[2:4].copy(), b0, acikti, self.son_sicrama == t, kayma_alarmi)
+                # Sari uyari varken gelen sicrama notu sinirin altina indiriyorsa: GPS geri donuyor
+                ilk = zp - (p0 + b0)
+                s_ = self.sapma_siniri
+                # Kirmizi alarm yalniz tutarli kaymanin donusunde bastirilir: hiz notu bu olayda geri dondu VE konum
+                # sicramasi biriken kaymayi sifirliyor (ikisinin birden tesaduf olmasi zor). Konum notunun (sicrama)
+                # donusunde bastirma YOK: daire kaydinda yeni bir 25 m'lik saldiri eski bir notu tesadufen sifirladi
+                # ve kirmizi alarm acilmadi (8 Aralik 2026). Kacirmaktansa donuste fazladan kirmizi alarm.
+                self.donus_olayi = (self.vnot_aktif and self.hiz_notu() == 0 and self._kv() > s_ and
+                                    float(np.hypot(*(self.kayik_v + ilk))) <= s_)
+        else:
+            self.asim, self.asim_bas = 0, None
+            self._on = None
+            self.donus_olayi = False
+        bastir = self.donus_olayi
+        anlik = self.asim >= self.anlik_n and not bastir   # tek bir gurultu sicramasi degil, art arda 3 olcum
         sapma = self._sapma()
         yavas = (sapma / self.sig_b) ** 2 > self.esik_b and not bastir
         sifirlandi = donus = False
