@@ -1,0 +1,42 @@
+w_sn,olay,onceki_not_m,yeni_not_m,sari,saldiri
+249.8,not BASLADI,0.0,5.4,-,ani 5 SURERKEN
+259.8,sicrama EKLENDI,5.4,0.6,-,ani 5 bittikten 1.0 sn sonra
+290.0,not SILINDI (izleme kesildi),0.6,0.0,-,ani 5 bittikten 31.2 sn sonra
+294.8,not BASLADI,0.0,9.6,ACIK,ani 10 SURERKEN
+304.9,not SILINDI (GPS dondu),9.6,0.0,-,ani 10 bittikten 1.0 sn sonra
+339.9,not BASLADI,0.0,25.4,ACIK,ani 25 SURERKEN
+349.9,not SILINDI (GPS dondu),25.4,0.0,-,ani 25 bittikten 0.9 sn sonra
+865.8,not BASLADI,0.0,15.2,ACIK,tutarli 0.2 bittikten 0.8 sn sonra
+940.8,sicrama EKLENDI,15.2,36.0,ACIK,tutarli 0.5 bittikten 0.8 sn sonra
+1643.7,sicrama EKLENDI,36.0,36.8,ACIK,ani 5 SURERKEN
+1653.7,sicrama EKLENDI,36.8,36.1,ACIK,ani 5 bittikten 1.0 sn sonra
+1688.7,sicrama EKLENDI,36.1,37.4,ACIK,ani 10 SURERKEN
+1698.7,sicrama EKLENDI,37.4,35.7,ACIK,ani 10 bittikten 1.0 sn sonra
+1733.7,sicrama EKLENDI,35.7,44.7,ACIK,ani 25 SURERKEN
+1743.7,sicrama EKLENDI,44.7,35.6,ACIK,ani 25 bittikten 1.0 sn sonra
+2259.9,sicrama EKLENDI,35.6,38.1,ACIK,tutarli 0.2 bittikten 0.9 sn sonra
+2334.9,sicrama EKLENDI,38.1,49.3,ACIK,tutarli 0.5 bittikten 0.9 sn sonra
+3037.2,sicrama EKLENDI,49.3,44.1,ACIK,ani 5 SURERKEN
+3047.2,sicrama EKLENDI,44.1,49.0,ACIK,ani 5 bittikten 1.0 sn sonra
+3082.2,sicrama EKLENDI,49.0,39.2,ACIK,ani 10 SURERKEN
+3092.2,sicrama EKLENDI,39.2,48.9,ACIK,ani 10 bittikten 1.0 sn sonra
+3127.2,sicrama EKLENDI,48.9,23.6,ACIK,ani 25 SURERKEN
+3137.2,sicrama EKLENDI,23.6,48.5,ACIK,ani 25 bittikten 1.0 sn sonra
+3653.2,sicrama EKLENDI,48.5,63.3,ACIK,tutarli 0.2 bittikten 0.9 sn sonra
+3728.2,sicrama EKLENDI,63.3,83.7,ACIK,tutarli 0.5 bittikten 0.9 sn sonra
+4431.0,sicrama EKLENDI,83.7,80.4,ACIK,ani 5 SURERKEN
+4441.0,sicrama EKLENDI,80.4,83.4,ACIK,ani 5 bittikten 1.0 sn sonra
+4476.0,sicrama EKLENDI,83.4,76.5,ACIK,ani 10 SURERKEN
+4486.1,sicrama EKLENDI,76.5,83.3,ACIK,ani 10 bittikten 1.0 sn sonra
+4521.1,sicrama EKLENDI,83.3,68.0,ACIK,ani 25 SURERKEN
+4531.1,sicrama EKLENDI,68.0,83.2,ACIK,ani 25 bittikten 1.0 sn sonra
+5046.8,sicrama EKLENDI,83.2,94.9,ACIK,tutarli 0.2 bittikten 1.0 sn sonra
+5121.9,sicrama EKLENDI,94.9,111.7,ACIK,tutarli 0.5 bittikten 1.0 sn sonra
+5824.3,sicrama EKLENDI,111.7,109.0,ACIK,ani 5 SURERKEN
+5834.3,sicrama EKLENDI,109.0,111.8,ACIK,ani 5 bittikten 1.0 sn sonra
+5869.3,sicrama EKLENDI,111.8,106.9,ACIK,ani 10 SURERKEN
+5879.3,sicrama EKLENDI,106.9,111.2,ACIK,ani 10 bittikten 1.0 sn sonra
+5914.3,sicrama EKLENDI,111.2,100.1,ACIK,ani 25 SURERKEN
+5924.3,sicrama EKLENDI,100.1,111.7,ACIK,ani 25 bittikten 1.0 sn sonra
+6440.3,sicrama EKLENDI,111.7,120.1,ACIK,tutarli 0.2 bittikten 0.9 sn sonra
+6515.3,sicrama EKLENDI,120.1,133.4,ACIK,tutarli 0.5 bittikten 0.9 sn sonra

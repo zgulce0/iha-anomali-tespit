@@ -38,8 +38,11 @@ Geri alinmamis sicrama (SARI uyari, alarm degil; Aralik 2026):
   alinmadi". Uyari, GPS geri donunce (ters sicrama notu sinirin altina indirir) ya da izleme kesilince
   (inis) kalkar. GPS'in geri donusu yeni bir saldiri belirtisi sayilmaz: o sicrama sirasinda konum (anlik)
   ve sapma (yavas) testleri kirmizi alarm acmaz.
-  Kirmizi alarmi hiz testi ya da yavas kayma actiysa not TUTULMAZ: tutarli/yavas kaymada filtrenin kendi
-  konumu da saldiriyla kayar; saldiri bitince GPS'in geri donusu sicrama gibi gorunur.
+  Kirmizi alarmi hiz testi ya da yavas kayma actiysa not TUTULMAZ, ve o alarm surerken gelen sicramalar
+  acik bir nota da EKLENMEZ: tutarli/yavas kaymada filtrenin kendi konumu da saldiriyla kayar; saldiri bitince
+  GPS'in geri donusu sicrama gibi gorunur (ilk surumde not bu donuslerle 491 m'ye buyudu: analiz/sari_iz.py,
+  29 Kasim daire ucusu, 8 Aralik 2026). Kirmizi alarm kapanirken not sinirin altindaysa (ornek: 5 m sicrayip
+  geri donen GPS'ten kalan 0,6 m) not silinir.
   BILINEN SINIR: Yakalanamayan bir kaymadan (ornegin 0,2 m/s tutarli) sonra GPS'in dogruya donusu, ivmeolcer
   icin "GPS sicradi ve kaldi" ile AYNI gorunur (ikinci bir konum kaynagi olmadan ayirt edilemez). Bu durumda
   sari uyari inise kadar kalir; metni iki ihtimali de soyler. Optical flow bunu ayirt edecek.
@@ -111,6 +114,7 @@ class SpoofDedektor:
         self.not_aktif = False       # not tutuluyor mu (kirmizi alarmi bir ani sicrama acti)
         self._on = None              # sinir ilk asildiginda: (t, konum, hiz, b, alarm acik miydi, ani sicrama mi)
         self.donus_olayi = False     # su anki sicrama notu geri aliyor (GPS geri donuyor): kirmizi alarm acmaz
+        self.alarm_hiz = False       # acik kirmizi alarm surerken hiz testi tetiklendi mi
 
     def _baslat(self, zp, zv):
         self.x = np.array([zp[0], zp[1], zv[0], zv[1], 0.0, 0.0])
@@ -195,7 +199,11 @@ class SpoofDedektor:
             if self.asim_bas is None:
                 self.asim_bas = t
                 p0, b0 = x_once[0:2].copy(), x_once[4:6].copy()
-                self._on = (t, p0, x_once[2:4].copy(), b0, t <= self.kilit_bitis, self.son_sicrama == t)
+                acikti = t <= self.kilit_bitis
+                # acik alarm bir kayma saldirisi mi: alarmi hiz/sapma testi acti ya da alarm surerken hiz testi
+                # tetiklendi (ust uste binen saldirilar: ornegin onceki sicramanin alarmi surerken tutarli kayma)
+                kayma_alarmi = acikti and (self.son_tetik in ('hiz', 'yavas') or self.alarm_hiz)
+                self._on = (t, p0, x_once[2:4].copy(), b0, acikti, self.son_sicrama == t, kayma_alarmi)
                 # Sari uyari varken gelen sicrama notu sinirin altina indiriyorsa: GPS geri donuyor
                 if self.kayik_uyari():
                     ilk = zp - (p0 + b0)
@@ -216,9 +224,11 @@ class SpoofDedektor:
             # 0,8 sn surekli buyuk sicrama: yeni konuma yeniden basla. Once kabul edilen sicramayi olc:
             # sicramadan onceki konum + b + hiz x gecen sure = GPS'in olmasi gereken yer.
             if self._on is not None:
-                t0, p0, v0, b0, acikti, ani = self._on
+                t0, p0, v0, b0, acikti, ani, kayma_alarmi = self._on
                 sicrama = zp - (p0 + b0 + v0 * (t - t0))
-                if self.not_aktif:                   # not suruyor: bu sicrama nota eklenir
+                if kayma_alarmi:
+                    pass                             # kayma saldirisinin sonunda GPS'in geri donusu: not edilmez
+                elif self.not_aktif:                 # not suruyor: bu sicrama nota eklenir
                     onceki = self.kayik_m()
                     self.kayik = self.kayik + sicrama
                     if onceki > self.sapma_siniri >= self.kayik_m():
@@ -245,10 +255,15 @@ class SpoofDedektor:
             # Ne oldu? Son 1 sn icinde ani bir sicrama goruldiyse 'anlik', yoksa konum adim adim kaymistir.
             sicrama = self.son_sicrama is not None and t - self.son_sicrama <= 1.0
             tetik = 'hiz' if hiz else ('anlik' if sicrama else 'yavas')
+            if yeni:
+                self.alarm_hiz = False
+            self.alarm_hiz = self.alarm_hiz or hiz
             if yeni or self.tepe is None:
                 self.son_tetik = tetik
                 self.tepe = dict(nis=nis, nis_v=nis_v, sapma=sapma)
         alarm = t <= self.kilit_bitis
+        if not alarm and self.not_aktif and self.kayik_m() <= self.sapma_siniri:
+            self._not_sil()                          # kirmizi alarm kapandi, sinirin altinda kalan artik not silinir
         if alarm and self.tepe is not None:
             self.tepe = dict(nis=max(self.tepe['nis'], nis), nis_v=max(self.tepe['nis_v'], nis_v),
                              sapma=max(self.tepe['sapma'], sapma))
