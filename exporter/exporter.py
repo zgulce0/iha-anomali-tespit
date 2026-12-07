@@ -31,7 +31,8 @@ spoof_nis_v = Gauge('drone_gps_spoof_nis_vel', 'GPS hız yeniliği NIS, son 5 sn
 spoof_kayma = Gauge('drone_gps_spoof_drift_m', 'Kestirilen GPS sapması, son 5 sn en yüksek (m, sınır ~7.3)', ['drone_id'])
 spoof_nis_z = Gauge('drone_gps_spoof_nis_alt', 'GPS yükseklik yeniliği NIS, son 5 sn en yüksek (chi-kare 1 sd, sınır 6.63)', ['drone_id'])
 # Sarı uyarı: GPS sıçraması geri alınmadı (m; 0 = uyarı yok). Telegram kuralı YOK, sadece ekran ve Grafana.
-spoof_kayik = Gauge('drone_gps_spoof_unreverted_m', 'Geri alınmamış GPS sıçraması (m, 0=yok; sarı uyarı, sınır ~7.3)', ['drone_id'])
+spoof_kayik = Gauge('drone_gps_spoof_unreverted_m', 'Geri alınmamış GPS sıçraması ya da hesaplanan kayma (m, 0=yok; sarı uyarı, sınır ~7.3)', ['drone_id'])
+spoof_kayik_v = Gauge('drone_gps_spoof_drift_rate_ms', 'Sarı uyarı: GPS hızındaki açıklanamayan değişim (m/s, 0=yok)', ['drone_id'])
 spoof_fark_z = Gauge('drone_gps_spoof_alt_diff_m', 'Kestirilen GPS-barometre yükseklik farkı (mutlak), son 5 sn en yüksek (m, sınır ~11.7)', ['drone_id'])
 
 # Anomali modeli (Mahalanobis): normal uçuştan ne kadar uzak?
@@ -280,9 +281,13 @@ def main():
                 print(f"{datetime.now():%H:%M:%S} GPS spoofing alarmı bitti", flush=True)
             spoof_durum['alarm'] = spoof_alarm_simdi
             kayik_simdi = spoof.kayik()
+            spoof_durum['kayik_v'] = spoof.kayik_hiz()
             spoof_kayik.labels(drone_id=DRONE_ID).set(kayik_simdi or 0.0)
+            spoof_kayik_v.labels(drone_id=DRONE_ID).set(spoof_durum['kayik_v'] or 0.0)
             if kayik_simdi is not None and spoof_durum['kayik'] is None:
-                print(f"{datetime.now():%H:%M:%S} SARI UYARI: GPS sıçraması geri alınmadı ({kayik_simdi:.1f} m)", flush=True)
+                print(f"{datetime.now():%H:%M:%S} SARI UYARI: " + (
+                    f"GPS kaymaya devam ediyor (~{kayik_simdi:.0f} m, {spoof_durum['kayik_v']:.1f} m/s)"
+                    if spoof_durum['kayik_v'] else f"GPS sıçraması geri alınmadı ({kayik_simdi:.1f} m)"), flush=True)
             elif kayik_simdi is None and spoof_durum['kayik'] is not None:
                 print(f"{datetime.now():%H:%M:%S} Sarı uyarı kalktı (GPS geri döndü ya da izleme kesildi)", flush=True)
             spoof_durum['kayik'] = kayik_simdi
@@ -330,14 +335,15 @@ def main():
                                (mesafe / esik) if sebep is None else None, alarm, jam_simdi,
                                son['uydu'], son['fix'], tur if sebep is None else None, spoof_bilgi,
                                konum=harita.konum_ozeti(),
-                               gps_kayik=kayik_aciklama(spoof_durum['kayik']) if spoof_durum['kayik'] is not None else None)
+                               gps_kayik=(kayik_aciklama(spoof_durum['kayik'], spoof_durum.get('kayik_v') or 0.0)
+                                          if spoof_durum['kayik'] is not None else None))
                 ed = ekran.durum
                 harita.kare(datetime.now(), son['armed'] == 1, spoof_durum['alarm'], jam_simdi,
                             ed.get('durum') == 'alarm', tur if (alarm and sebep is None) else None,
                             ed.get('baslik') if ed.get('durum') == 'alarm' else None,
                             son['voltaj'], son.get('batarya'), baglanti.flightmode,
                             spoof_kalan=spoof_durum.get('kalan') if spoof_durum['alarm'] else None,
-                            spoof_kayik=spoof_durum['kayik'])
+                            spoof_kayik=spoof_durum['kayik'], spoof_kayik_v=spoof_durum.get('kayik_v') or 0.0)
 
         # Kontrol: her 10 saniyede bir defterin içini yaz (flush: log dosyasına hemen düşsün)
         if an - son_yazdirma >= 10:

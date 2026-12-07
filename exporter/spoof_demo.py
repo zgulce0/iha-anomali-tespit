@@ -27,6 +27,8 @@ Menu:
     6  kucuk sicrama      GPS 1 m kuzeye (bilerek: sistemin sinirinin altinda, alarm BEKLENMEZ)
     7  kalici sicrama     GPS 10 m kuzeye sicrar ve 60 sn orada KALIR. Kirmizi alarm ~31 sn'de kapanir,
                           ekran SARI olur ("GPS sicramasi geri alinmadi"); GPS donunce sari kalkar, yeni alarm yok
+    8  uzun tutarli kayma konum ve hiz birlikte 0,5 m/s kuzeye, 60 sn. Supheli acik: hiz testi yalniz ilk
+                          olcumde tetiklenir, kirmizi alarm ~30 sn'de kapanabilir (saldiri surerken)
     h  hepsi sirayla (1-5)
     i  inis ve cikis
 
@@ -64,6 +66,8 @@ SALDIRILAR = [
     ('6', 'Küçük sıçrama: GPS 1 m kuzeye (sınırın altında)', 'ani', 1.0, 15, 'alarm BEKLENMEZ: GPS\'in normal hatası kadar'),
     ('7', 'Kalıcı sıçrama: GPS 10 m kuzeye sıçrar ve 60 sn orada kalır', 'kalici', 10.0, 60,
      'alarm ~0,5 sn\'de; ~31 sn\'de kırmızı kapanır, SARI uyarı GPS dönene kadar kalır; dönüşte yeni alarm yok'),
+    ('8', 'Uzun tutarlı kayma: konum ve hız birlikte 0,5 m/s kuzeye, 60 sn', 'tutarli', 0.5, 60,
+     'hız testi ~0,3 sn; ~15 sn\'de SARI "GPS kaymaya devam ediyor", ~30 sn\'de kırmızı kapanır, sarı GPS dönene kadar kalır; dönüşte yeni alarm yok'),
 ]
 KALICI_DONUS_IZLE_SN = 5                    # kalici sicramada GPS geri donunce alarmin yeniden acilip acilmadigi bu kadar izlenir
 SIFIRLA = [('SIM_GPS1_GLTCH_X', 0.0), ('SIM_GPS1_GLTCH_Y', 0.0), ('SIM_GPS1_GLTCH_Z', 0.0),
@@ -327,6 +331,7 @@ def alarm_kapanana_kadar_bekle(baslik):
 
 def saldiri(tus):
     _, ad, tip, deger, sure, beklenen = next(s for s in SALDIRILAR if s[0] == tus)
+    uzun = tip == 'kalici' or tus == '8'    # uzun saldirilar: sari uyari ve donus ayrica izlenir
     alarm_kapanana_kadar_bekle('Hazırlık')
     alarm, aktif = sistem_durumu()
     if aktif is False:
@@ -372,7 +377,7 @@ def saldiri(tus):
                 sari_simdi = sari_uyari()
                 if sari_simdi:
                     yaz(f'>>> KIRMIZI ALARM KAPANDI: saldırı başladıktan {t:.1f} sn sonra. Saldırı sürüyor; '
-                        f'ekran SARI: "GPS sıçraması geri alınmadı" ({sari_simdi:.1f} m). <<<')
+                        f'ekran SARI ({sari_simdi:.1f} m). <<<')
                 else:
                     yaz(f'>>> ALARM KAPANDI: saldırı başladıktan {t:.1f} sn sonra. AMA SALDIRI SÜRÜYOR: '
                         f'GPS hâlâ {kayma:.0f} m yanlış, sistem "normal" diyor. <<<')
@@ -380,11 +385,11 @@ def saldiri(tus):
                 yaz(f'>>> alarm saldırı sürerken yeniden açıldı ({t:.1f} sn) <<<')
             if alarm is not None:
                 onceki_alarm = alarm
-            sari = sari_uyari() if tip == 'kalici' else None
+            sari = sari_uyari() if uzun else None
             if sari is not None:
                 if sari > 0 and not onceki_sari:
                     sari_bas = t
-                    yaz(f'>>> SARI UYARI: "GPS sıçraması geri alınmadı" ({sari:.1f} m), {t:.1f} sn <<<')
+                    yaz(f'>>> SARI UYARI açıldı ({sari:.1f} m), {t:.1f} sn <<<')
                 onceki_sari = sari > 0
             if t - son_yazi >= 1.0:
                 son_yazi = t
@@ -403,7 +408,8 @@ def saldiri(tus):
         param_ayarla(SIFIRLA)
     yaz('Saldırı geri alındı: GPS doğruyu söylüyor (bu da ters yönde bir sıçrama).')
     donus_sn = sari_kalkti_sn = None
-    if tip == 'kalici':
+    sari_acildi_sn = None
+    if uzun:
         # GPS sahte yerden gercek yere geri sicradi: sari uyari kalkmali, yeni kirmizi alarm acilmamali
         yaz(f'GPS gerçek yerine döndü. {KALICI_DONUS_IZLE_SN} sn boyunca sarı uyarıya ve alarma bakılıyor...')
         t1 = time.monotonic()
@@ -411,12 +417,28 @@ def saldiri(tus):
             alarm, _ = sistem_durumu()
             if alarm and donus_sn is None and (kapanma_sn is not None or onceki_alarm is False):
                 donus_sn = time.monotonic() - t1
-                yaz(f'>>> geri dönüşte alarm yeniden açıldı: {donus_sn:.1f} sn sonra (beklenmiyordu) <<<')
+                yaz(f'>>> geri dönüşte alarm yeniden açıldı: {donus_sn:.1f} sn sonra <<<')
             sari = sari_uyari()
             if sari is not None and sari == 0 and sari_kalkti_sn is None and onceki_sari:
                 sari_kalkti_sn = time.monotonic() - t1
                 yaz(f'>>> sarı uyarı kalktı: dönüşten {sari_kalkti_sn:.1f} sn sonra <<<')
+            if sari and not onceki_sari and sari_acildi_sn is None:
+                sari_acildi_sn = time.monotonic() - t1
+                yaz(f'>>> geri dönüşte SARI uyarı açıldı ({sari:.1f} m): {sari_acildi_sn:.1f} sn sonra <<<')
             time.sleep(0.25)
+    if tus == '8':
+        if kapanma_sn is not None and sari_bas is not None and sari_bas <= kapanma_sn + 1:
+            yaz(f'Kırmızı alarm {kapanma_sn:.0f}. saniyede kapandı; SARI uyarı {sari_bas:.0f}. saniyeden saldırının '
+                f'sonuna kadar açıktı: GPS ~{deger * sure:.0f} m kayarken ekran "normal" demedi.')
+        elif kapanma_sn is not None:
+            yaz(f'AÇIK: kırmızı alarm saldırı sürerken {kapanma_sn:.0f}. saniyede kapandı ve sarı uyarı yoktu; saldırının '
+                f'son {sure - kapanma_sn:.0f} sn\'sinde GPS kaymaya devam etti (sonunda ~{deger * sure:.0f} m).')
+        elif alarm_sn is not None:
+            yaz('Kırmızı alarm saldırı boyunca açık kaldı.')
+        if donus_sn is None:
+            yaz(f'Geri dönüşte {KALICI_DONUS_IZLE_SN} sn içinde yeni alarm açılmadı (beklenen buydu).')
+        if sari_acildi_sn is not None:
+            yaz('UYARI: geri dönüşte sarı uyarı açıldı (beklenmiyordu; birlikte bakalım).')
     if tip != 'kalici':
         yaz('Bundan sonra haritadaki "GPS\'in hatası" 0 m gösterir. Alarm, açıldığı andan en az 30 sn açık kalır '
             '(Prometheus ve Telegram görsün diye); GPS geri döndüyse bundan fazla beklemez.')

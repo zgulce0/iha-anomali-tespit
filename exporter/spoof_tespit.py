@@ -43,6 +43,13 @@ Geri alinmamis sicrama (SARI uyari, alarm degil; Aralik 2026):
   GPS'in geri donusu sicrama gibi gorunur (ilk surumde not bu donuslerle 491 m'ye buyudu: analiz/sari_iz.py,
   29 Kasim daire ucusu, 8 Aralik 2026). Kirmizi alarm kapanirken not sinirin altindaysa (ornek: 5 m sicrayip
   geri donen GPS'ten kalan 0,6 m) not silinir.
+  HIZ NOTU (8 Aralik 2026): tutarli kaymada hiz testi yalniz ilk olcumde tetiklenir, filtre GPS'in yeni hizina
+  uyar ve kirmizi alarm 30 sn sonra kapanir, saldiri surse bile (spoof_demo.py secenek 8 ile goruldu: 0,5 m/s,
+  60 sn; son 29 sn ekran "normal", ArduPilot araci 30 m surukledi). Simdi hiz testi tetiklendiginde GPS hizindaki
+  aciklanamayan degisim (olcum - IMU tahmini) not edilir ve not, gecen sure ile carpilip kaymaya eklenir:
+  "GPS kayiyor, simdiye kadar ~x m". GPS hizi geri donunce (ters hiz sicramasi notu sifirlar) o hiz sicramasi
+  kirmizi alarm acmaz; konumun geri donusu da birikmis kaymayi sifirlar. Hiz geri donup konum kayik kalirsa
+  not sicrama notu gibi surer.
   BILINEN SINIR: Yakalanamayan bir kaymadan (ornegin 0,2 m/s tutarli) sonra GPS'in dogruya donusu, ivmeolcer
   icin "GPS sicradi ve kaldi" ile AYNI gorunur (ikinci bir konum kaynagi olmadan ayirt edilemez). Bu durumda
   sari uyari inise kadar kalir; metni iki ihtimali de soyler. Optical flow bunu ayirt edecek.
@@ -78,6 +85,8 @@ CHI2_99_2SD = 9.21
 ESIK_V = 27.63              # eski kural: 13.82, art arda 2 olcum (ayni 1e-6)
 SIG_A_SEYREK = 1.0           # iki GPS olcumu arasinda ivme ornegi azsa tahmin bu kadar belirsiz sayilir (m/s2)
 ESIK_B = 18.42
+V_DONUS = 0.15             # m/s: hiz notu + yeni hiz sicramasi bundan kucukse GPS hizi geri donmus sayilir (secim)
+HIZ_OLAYI_SN = 2.0         # sn: hiz testinin ardisik tetiklemeleri bu araliktan yakinsa ayni olay sayilir (secim)
 # Yukseklik testi (1 serbestlik derecesi)
 CHI2_99_1SD = 6.63
 ESIK_BZ = 15.14
@@ -115,6 +124,12 @@ class SpoofDedektor:
         self._on = None              # sinir ilk asildiginda: (t, konum, hiz, b, alarm acik miydi, ani sicrama mi)
         self.donus_olayi = False     # su anki sicrama notu geri aliyor (GPS geri donuyor): kirmizi alarm acmaz
         self.alarm_hiz = False       # acik kirmizi alarm surerken hiz testi tetiklendi mi
+        # Hiz notu konum notundan AYRI tutulur: once yakalanamayan bir kaymanin donusu (konum notu) ardindan
+        # tutarli kayma (hiz notu) gelirse ikisi birbirini yanlislikla sifirlamasin.
+        self.vnot_aktif = False      # hiz notu var mi
+        self.kayik_v = np.zeros(2)   # hiz notundan biriken kayma (m)
+        self.v_not = np.zeros(2)     # hiz notu: GPS hizindaki aciklanamayan degisim (kuzey, dogu; m/s)
+        self.v_pencere = None        # suren hiz olayi: {'t_son', 'v_ref' (IMU ile ilerletilen hiz), 'taban'}
 
     def _baslat(self, zp, zv):
         self.x = np.array([zp[0], zp[1], zv[0], zv[1], 0.0, 0.0])
@@ -132,16 +147,36 @@ class SpoofDedektor:
         self.donus_olayi = False
 
     def _not_sil(self):
+        self._knot_sil()
+        self._vnot_sil()
+
+    def _knot_sil(self):
         self.kayik = np.zeros(2)
         self.not_aktif = False
 
-    def kayik_m(self):
-        """Geri alinmamis sicrama (m); not yoksa 0."""
+    def _vnot_sil(self):
+        self.kayik_v = np.zeros(2)
+        self.v_not = np.zeros(2)
+        self.v_pencere = None
+        self.vnot_aktif = False
+
+    def hiz_notu(self):
+        """Hiz notunun buyuklugu (m/s); yoksa ya da GPS hizi geri donduyse 0."""
+        return float(np.hypot(*self.v_not)) if self.vnot_aktif else 0.0
+
+    def _kv(self):
+        return float(np.hypot(*self.kayik_v)) if self.vnot_aktif else 0.0
+
+    def _kp(self):
         return float(np.hypot(*self.kayik)) if self.not_aktif else 0.0
 
+    def kayik_m(self):
+        """Geri alinmamis sicrama (m); not yoksa 0."""
+        return self._kv() if self._kv() > self.sapma_siniri or self.hiz_notu() > 0 else self._kp()
+
     def kayik_uyari(self):
-        """Sari uyari: geri alinmamis sicrama sinirdan buyuk mu."""
-        return self.kayik_m() > self.sapma_siniri
+        """Sari uyari: geri alinmamis sicrama ya da hiz notundan biriken kayma sinirdan buyuk mu."""
+        return self._kv() > self.sapma_siniri or self._kp() > self.sapma_siniri
 
     def _guncelle(self, z, H, R):
         nu = z - H @ self.x
@@ -165,12 +200,16 @@ class SpoofDedektor:
             self.t = t
             self._baslat(zp, zv)
             return dict(self._sonuc(t, 0.0, 0.0, 0.0, False, False, False, True),
-                        kayik_m=self.kayik_m(), kayik_uyari=self.kayik_uyari(), bastir=False, donus=False)
+                        kayik_m=self.kayik_m(), kayik_uyari=self.kayik_uyari(), bastir=False, donus=False,
+                        hiz_notu=self.hiz_notu(), bastir_v=False)
         dt = t - self.t
         if dt <= 1e-3:                       # ayni olcum tekrar geldi
             return dict(self._sonuc(t, 0.0, 0.0, self._sapma(), False, False, False, False),
-                        kayik_m=self.kayik_m(), kayik_uyari=self.kayik_uyari(), bastir=False, donus=False)
+                        kayik_m=self.kayik_m(), kayik_uyari=self.kayik_uyari(), bastir=False, donus=False,
+                        hiz_notu=self.hiz_notu(), bastir_v=False)
         self.t = t
+        if self.vnot_aktif:
+            self.kayik_v = self.kayik_v + self.v_not * dt    # hiz notu: GPS her adimda bu kadar daha kayiyor
         phi = math.exp(-dt / self.tau_b)
         F = np.eye(6); F[0, 2] = F[1, 3] = dt; F[4, 4] = F[5, 5] = phi
         B = np.zeros((6, 2)); B[0, 0] = B[1, 1] = dt * dt / 2; B[2, 0] = B[3, 1] = dt
@@ -182,6 +221,11 @@ class SpoofDedektor:
         Q[4, 4] = Q[5, 5] = self.sig_b ** 2 * (1 - phi * phi)
         self.x = F @ self.x + B @ a_ne
         self.P = F @ self.P @ F.T + Q
+        if self.v_pencere is not None:
+            if t - self.v_pencere['t_son'] > HIZ_OLAYI_SN:
+                self.v_pencere = None                    # hiz olayi bitti: not sabitlendi
+            else:
+                self.v_pencere['v_ref'] = self.v_pencere['v_ref'] + a_ne * dt   # sadece IMU ile ilerleyen hiz
         x_once = self.x.copy()                            # olcumden onceki tahmin (sicrama notu icin)
         nis_v = self._guncelle(zv, self.Hv, self.R_v)     # test: hiz
         nis = self._guncelle(zp, self.Hp, self.R_p)       # test: anlik
@@ -205,9 +249,10 @@ class SpoofDedektor:
                 kayma_alarmi = acikti and (self.son_tetik in ('hiz', 'yavas') or self.alarm_hiz)
                 self._on = (t, p0, x_once[2:4].copy(), b0, acikti, self.son_sicrama == t, kayma_alarmi)
                 # Sari uyari varken gelen sicrama notu sinirin altina indiriyorsa: GPS geri donuyor
-                if self.kayik_uyari():
-                    ilk = zp - (p0 + b0)
-                    self.donus_olayi = float(np.hypot(*(self.kayik + ilk))) <= self.sapma_siniri
+                ilk = zp - (p0 + b0)
+                s_ = self.sapma_siniri
+                self.donus_olayi = ((self._kv() > s_ and float(np.hypot(*(self.kayik_v + ilk))) <= s_) or
+                                    (self._kp() > s_ and float(np.hypot(*(self.kayik + ilk))) <= s_))
         else:
             self.asim, self.asim_bas = 0, None
             self._on = None
@@ -217,6 +262,23 @@ class SpoofDedektor:
         # Ivme verisi seyrekse hiz testi karar vermez: IMU'nun gormedigi bir sarsinti saldiri sanilmasin.
         self.asim_v = self.asim_v + 1 if (nis_v > self.esik_v and not imu_seyrek) else 0
         hiz = self.asim_v >= self.hiz_n
+        bastir_v = False
+        if hiz:
+            # Hiz olayi: ilk tetiklemede referans hiz = olcumden onceki tahmin; olay boyunca (son tetiklemeden
+            # HIZ_OLAYI_SN gecene kadar) referans sadece IMU ile ilerletilir. Not = olay oncesi not + (GPS hizi -
+            # referans). Boylece filtre yeni hiza adim adim uyarken gelen ardisik tetiklemeler cift sayilmaz.
+            if self.v_pencere is None:
+                self.v_pencere = {'v_ref': x_once[2:4].copy(), 'taban': self.v_not.copy() if self.vnot_aktif
+                                  else np.zeros(2)}
+            self.v_pencere['t_son'] = t
+            aday = self.v_pencere['taban'] + (zv - self.v_pencere['v_ref'])
+            if float(np.hypot(*self.v_pencere['taban'])) > 0 and float(np.hypot(*aday)) < V_DONUS:
+                self.v_not = np.zeros(2)             # GPS hizi geri dondu: kirmizi alarm acmaz
+                hiz, bastir_v = False, True
+            else:
+                if not self.vnot_aktif:              # hiz notu basliyor
+                    self.kayik_v, self.vnot_aktif = np.zeros(2), True
+                self.v_not = aday
         sapma = self._sapma()
         yavas = (sapma / self.sig_b) ** 2 > self.esik_b and not bastir
         sifirlandi = donus = False
@@ -226,14 +288,17 @@ class SpoofDedektor:
             if self._on is not None:
                 t0, p0, v0, b0, acikti, ani, kayma_alarmi = self._on
                 sicrama = zp - (p0 + b0 + v0 * (t - t0))
-                if kayma_alarmi:
+                s_ = self.sapma_siniri
+                if self._kv() > s_ and float(np.hypot(*(self.kayik_v + sicrama))) <= s_:
+                    self._vnot_sil()                 # GPS konumu kaymadan geri dondu: hiz notu kapanir
+                    donus = True
+                elif self._kp() > s_ and float(np.hypot(*(self.kayik + sicrama))) <= s_:
+                    self._knot_sil()                 # GPS geri dondu (notu sifirlayan sicrama): sari uyari kalkar
+                    donus = True
+                elif kayma_alarmi:
                     pass                             # kayma saldirisinin sonunda GPS'in geri donusu: not edilmez
                 elif self.not_aktif:                 # not suruyor: bu sicrama nota eklenir
-                    onceki = self.kayik_m()
                     self.kayik = self.kayik + sicrama
-                    if onceki > self.sapma_siniri >= self.kayik_m():
-                        self._not_sil()              # GPS geri dondu: sari uyari kalkar
-                        donus = True
                 elif not acikti and ani:             # kirmizi alarmi bu sicrama acti: not tutmaya basla
                     self.kayik, self.not_aktif = sicrama, True
             self._baslat(zp, zv)
@@ -241,7 +306,8 @@ class SpoofDedektor:
             self.donus_olayi = False
             sifirlandi = True
         sonuc = self._sonuc(t, nis, nis_v, sapma, anlik, yavas, hiz, sifirlandi)
-        sonuc.update(kayik_m=self.kayik_m(), kayik_uyari=self.kayik_uyari(), bastir=bastir, donus=donus)
+        sonuc.update(kayik_m=self.kayik_m(), kayik_uyari=self.kayik_uyari(), bastir=bastir, donus=donus,
+                     hiz_notu=self.hiz_notu(), bastir_v=bastir_v)
         return sonuc
 
     def _sapma(self):
@@ -262,8 +328,10 @@ class SpoofDedektor:
                 self.son_tetik = tetik
                 self.tepe = dict(nis=nis, nis_v=nis_v, sapma=sapma)
         alarm = t <= self.kilit_bitis
-        if not alarm and self.not_aktif and self.kayik_m() <= self.sapma_siniri:
-            self._not_sil()                          # kirmizi alarm kapandi, sinirin altinda kalan artik not silinir
+        if not alarm and self.not_aktif and self._kp() <= self.sapma_siniri:
+            self._knot_sil()
+        if not alarm and self.vnot_aktif and self.hiz_notu() == 0 and self._kv() <= self.sapma_siniri:
+            self._vnot_sil()                          # kirmizi alarm kapandi, sinirin altinda kalan artik not silinir
         if alarm and self.tepe is not None:
             self.tepe = dict(nis=max(self.tepe['nis'], nis), nis_v=max(self.tepe['nis_v'], nis_v),
                              sapma=max(self.tepe['sapma'], sapma))
@@ -546,6 +614,10 @@ class SpoofIzleyici:
         """Sari uyari: geri alinmamis GPS sicramasi varsa metre cinsinden buyuklugu, yoksa None."""
         return self.det.kayik_m() if self.det.kayik_uyari() else None
 
+    def kayik_hiz(self):
+        """Sari uyari bir hiz notundan geliyorsa (GPS hala kayiyor) hiz, m/s; yoksa 0."""
+        return self.det.hiz_notu() if self.det.kayik_uyari() else 0.0
+
     def alarm(self, t):
         """Kilit suresi dolmadiysa True (izleme kesilse bile acik alarm kilit suresince surer)."""
         return t <= self.det.kilit_bitis or t <= self.det_z.kilit_bitis
@@ -588,8 +660,20 @@ def _tr(x, basamak):
     return f'{x:.{basamak}f}'.replace('.', ',')
 
 
-def kayik_aciklama(m):
-    """Operatör ekranı için SARI uyarı metni: GPS sıçraması geri alınmadı (m metre)."""
+def kayik_aciklama(m, v=0.0):
+    """Operatör ekranı için SARI uyarı metni: GPS sıçraması geri alınmadı (m metre) ya da, hız notu varsa
+    (v m/s > 0), GPS kaymaya devam ediyor."""
+    if v and v > 0:
+        return {'baslik': 'GPS kaymaya devam ediyor',
+                'kisa': f'GPS ~{_tr(m, 0)} m kaydı ({_tr(v, 1)} m/s)',
+                'cumle': (f'Hız testi GPS hızında ivmeölçerin görmediği {_tr(v, 1)} m/s\'lik bir değişim buldu. '
+                          f'Sistem o andan beri GPS\'in yaklaşık {_tr(m, 0)} m kaydığını hesaplıyor; kırmızı alarm '
+                          'kapanmış olsa da saldırı sürüyor olabilir.'),
+                'oneri': {'metin': 'GPS konumuna güvenme; konumu başka bir kaynakla (görüş, kamera) doğrula.',
+                          'alt': 'GPS hızı ve konumu geri dönerse ya da araç inerse uyarı kalkar.'},
+                'alt': 'kırmızı alarm kapandı, kayma sürüyor',
+                'cipler': [['HESAPLANAN KAYMA', f'~{_tr(m, 0)} m'],
+                           ['KAYMA HIZI', f'{_tr(v, 1)} m/s']]}
     return {'baslik': 'GPS sıçraması geri alınmadı',
             'kisa': f'GPS {_tr(m, 1)} m kayık kaldı',
             'cumle': (f'GPS konumu {_tr(m, 1)} m sıçradı ve geri dönmedi; ivmeölçer aracın bu kadar hareket ettiğini '

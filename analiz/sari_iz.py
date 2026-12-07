@@ -43,9 +43,11 @@ def main(klasor):
     olay = []
 
     def izli_adim(self, t, *a, **kw):
-        once_aktif, once_m = self.not_aktif, self.kayik_m()
+        once_aktif, once_m = self.not_aktif or self.vnot_aktif, self.kayik_m()
         sonuc = asil(self, t, *a, **kw)
-        sonra_aktif, sonra_m = self.not_aktif, self.kayik_m()
+        sonra_aktif, sonra_m = self.not_aktif or self.vnot_aktif, self.kayik_m()
+        if once_aktif and sonra_aktif and self.hiz_notu() > 0 and abs(sonra_m - once_m) < 0.5:
+            return sonuc                             # hiz notu birikimi: her adimi yazma
         if (once_aktif, round(once_m, 2)) != (sonra_aktif, round(sonra_m, 2)):
             if not once_aktif and sonra_aktif:
                 ne = 'not BASLADI'

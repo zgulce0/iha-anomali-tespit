@@ -223,11 +223,13 @@ def oynat(msj, hata=None):
                 kayit.append((w, t, not onceki_aktif, s['nis'], s['nis_v'], s['sapma'],
                               iz.imu_sayisi < iz.MIN_IMU, z['nis_z'] if z else 0.0, z['fark_z'] if z else 0.0,
                               s['anlik'], s['hiz'], s['yavas'], s['irtifa'],
-                              s.get('kayik_m', 0.0), s.get('kayik_uyari', False), s.get('bastir', False)))
+                              s.get('kayik_m', 0.0), s.get('kayik_uyari', False), s.get('bastir', False),
+                              s.get('bastir_v', False)))
             if not ayni:
                 onceki_aktif = s is not None
     return pd.DataFrame(kayit, columns=['w', 't', 'basla', 'nis', 'nis_v', 'sapma', 'seyrek', 'nis_z', 'fark_z',
-                                        'anlik', 'hiz', 'yavas', 'irtifa', 'kayik_m', 'kayik_uyari', 'bastir'])
+                                        'anlik', 'hiz', 'yavas', 'irtifa', 'kayik_m', 'kayik_uyari', 'bastir',
+                                        'bastir_v'])
 
 
 # ---------------------------------------------------------------------------
@@ -248,7 +250,8 @@ def kararlar(d, k):
     # sapma testiyle alarm acmaz. Bastirma anlari k'dan bagimsiz alinir (oynatmadaki gibi).
     bastir = d.bastir.values
     anlik = (_seri(d.nis.values > ST.CHI2_99_2SD * k, basla) >= det.anlik_n) & ~bastir
-    hiz = _seri((d.nis_v.values > det.esik_v * k) & ~d.seyrek.values, basla) >= det.hiz_n
+    # bastir_v: GPS hizinin geri donusu (hiz notunu sifirlayan hiz sicramasi); dedektor hiz alarmi acmaz
+    hiz = (_seri((d.nis_v.values > det.esik_v * k) & ~d.seyrek.values, basla) >= det.hiz_n) & ~d.bastir_v.values
     yavas = ((d.sapma.values / det.sig_b) ** 2 > det.esik_b * k) & ~bastir
     z_anlik = _seri(d.nis_z.values > dz.esik_z * k, basla) >= dz.anlik_n
     z_yavas = (d.fark_z.values / dz.sig_bz) ** 2 > dz.esik_bz * k

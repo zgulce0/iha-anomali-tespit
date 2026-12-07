@@ -491,6 +491,8 @@ function panel(v, d, ana, hata) {
     cumle = "Alarm, açıldığı andan en az " + KILIT_SN + " sn açık kalır (Prometheus ve Telegram görsün diye); GPS döndüğü için bundan fazla beklemez."; }
   else if (d.spoof) { sinif = "alarm"; metin = "GPS SPOOFING"; baslik = "GPS konumuna güvenme";
     cumle = "GPS'in söylediği yer ile ivmeölçerin gördüğü hareket uyuşmuyor. Yeşil iğne, alarmdan hemen önceki son güvenilir konum."; }
+  else if (d.kayik != null && d.kayik_v > 0) { sinif = "dikkat"; metin = "DİKKAT · GPS KAYIYOR"; baslik = "GPS kaymaya devam ediyor";
+    cumle = "Hız testi GPS hızında ivmeölçerin görmediği " + tr(d.kayik_v, 1) + " m/s'lik bir değişim buldu. Sistemin hesabıyla GPS şimdiye kadar ~" + tr(d.kayik, 0) + " m kaydı; kırmızı alarm kapanmış olsa da saldırı sürüyor olabilir."; }
   else if (d.kayik != null) { sinif = "dikkat"; metin = "DİKKAT · GPS KAYIK"; baslik = "GPS sıçraması geri alınmadı";
     cumle = "GPS " + tr(d.kayik, 1) + " m sıçradı ve geri dönmedi; ivmeölçer bu hareketi görmedi. Ya saldırı sürüyor ya da önceki konum yanlıştı. Konumu başka bir kaynakla doğrula."; }
   else if (d.jam) { sinif = "dikkat"; metin = "GPS JAMMING"; baslik = "GPS sinyali bozuluyor"; cumle = "Uydu sayısı ya da konum çözümü düştü."; }

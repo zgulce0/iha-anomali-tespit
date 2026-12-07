@@ -208,10 +208,11 @@ class HaritaDurumu:
 
     # --- saniyede bir: alarm durumları ---
     def kare(self, saat, armed, spoof, jam, model, tur=None, baslik=None, voltaj=None, batarya=None, mod=None,
-             spoof_kalan=None, spoof_kayik=None):
+             spoof_kalan=None, spoof_kayik=None, spoof_kayik_v=0.0):
         """saat: datetime. tur: arıza türü ('motor1'..'motor4', 'batarya') ya da None.
         spoof_kalan: spoofing alarmı açıksa, yeni belirti gelmezse kapanmasına kalan süre (sn).
-        spoof_kayik: sarı uyarı: geri alınmamış GPS sıçraması (m), yoksa None."""
+        spoof_kayik: sarı uyarı: geri alınmamış GPS sıçraması ya da hesaplanan kayma (m), yoksa None.
+        spoof_kayik_v: sarı uyarı bir hız notundan geliyorsa GPS'in kayma hızı (m/s), yoksa 0."""
         with self.kilit:
             an = self.simdi()
             o = self._onceki
@@ -240,6 +241,7 @@ class HaritaDurumu:
             self._onceki = {'spoof': spoof, 'jam': jam, 'model': model, 'armed': armed}
             self.durum = {'armed': armed, 'spoof': spoof, 'jam': jam, 'model': model, 'tur': tur,
                           'kayik': None if spoof_kayik is None else round(spoof_kayik, 1),
+                          'kayik_v': round(spoof_kayik_v or 0.0, 2),
                           'baslik': baslik, 'voltaj': voltaj, 'batarya': batarya, 'mod': mod,
                           'saat': saat.strftime('%H:%M:%S')}
 
