@@ -12,3 +12,8 @@ RNGFND1_MIN_CM 0
 RNGFND1_ORIENT 25
 SIM_FLOW_ENABLE 1
 FLOW_TYPE 10
+# Zemini duz kabul et (ev konumunun yuksekligi). baslat.sh ev konumunu kampuse ama yuksekligi bilerek 584 m
+# verir (ariza modeli o hava yogunlugunda egitildi). SIM_TERRAIN 1 iken SITL gercek arazi dosyasini
+# (terrain/N38E032.DAT, Konya ~1000+ m) indirince drone'u arazinin altinda sanar: yerden yukseklik 0 olur,
+# mesafe sensoru 0 okur, kamera hareket gormez (8 Aralik manevra ucuslarinda boyle oldu). 0 ile zemin = 584 m.
+SIM_TERRAIN 0
