@@ -32,4 +32,11 @@ fi
 # hızlarını kendi değeriyle ezmesin (exporter ivmeölçeri 50 Hz, GPS'i 10 Hz, barometreyi 10 Hz istiyor).
 # Böylece her açılışta elle yazmak gerekmez.
 grep -qx "set streamrate -1" "$HOME/.mavinit.scr" 2>/dev/null || echo "set streamrate -1" >> "$HOME/.mavinit.scr"
-sim_vehicle.py -w $KONUM_ARG --console --map --out=127.0.0.1:14551 --out=127.0.0.1:14552 --out=127.0.0.1:14553
+# OPTIK=1 scripts/baslat.sh : sanal optical flow kamerasi + mesafe sensoru ile acar (scripts/optik_akis.parm).
+OPTIK_ARG=""
+if [ "${OPTIK:-0}" = "1" ]; then
+  OPTIK_ARG="--add-param-file=$PROJE/scripts/optik_akis.parm"
+  echo "Optical flow kamerasi ACIK (scripts/optik_akis.parm)"
+fi
+# 14554: analiz/optik_bak.py gibi izleme araclari icin (demo 14553'u kullanir)
+sim_vehicle.py -w $KONUM_ARG $OPTIK_ARG --console --map --out=127.0.0.1:14551 --out=127.0.0.1:14552 --out=127.0.0.1:14553 --out=127.0.0.1:14554

@@ -1,0 +1,14 @@
+# Sanal optical flow (asagi bakan kamera) + sanal mesafe sensoru (ArduPilot SITL).
+# Kaynak: ArduPilot "Adding Simulated Peripherals to sim_vehicle" (Adding a Rangefinder / Adding an Optical
+# Flow sensor). baslat.sh, OPTIK=1 verilince bu dosyayi --add-param-file ile her acilista yukler
+# (baslat.sh -w ile parametreleri sifirladigi icin elle "param set" kalici olmaz).
+# ArduPilot konumu yine GPS'ten alir (EK3_SRC1_VELXY varsayilan: GPS): kamera sadece olculur ve gonderilir.
+SIM_SONAR_SCALE 10
+RNGFND1_TYPE 1
+RNGFND1_SCALING 10
+RNGFND1_PIN 0
+RNGFND1_MAX_CM 5000
+RNGFND1_MIN_CM 0
+RNGFND1_ORIENT 25
+SIM_FLOW_ENABLE 1
+FLOW_TYPE 10

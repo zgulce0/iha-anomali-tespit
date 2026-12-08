@@ -62,7 +62,14 @@ class MahalanobisModeli:
         Alarm veren olcumun ariza turu: 'batarya' ya da 'motor1'..'motor4'. Bu modda model yoksa None.
         x = degerlendir() ile ayni 6 sayi, ayni sirada (4 motor PWM, voltaj, akim).
           1) voltaj-akim iliskisi bozulduysa -> batarya
-          2) bozulmadiysa -> normal ortalamadan en cok sapan motor
+          2) bozulmadiysa -> CIFT KURALI:
+             Quad X'te motor 1-2 ayni yonde, motor 3-4 ters yonde doner. Drone burnunu cevirirken
+             (yaw) kontrolcu 1-2'yi birlikte, 3-4'u birlikte degistirir; cift icindeki iki motor esit kalir.
+             Bir motor guc kaybedince kontrolcu sadece o motora daha fazla PWM verir: kendi ciftinden ayrilir.
+             Bu yuzden: ici en cok ayrilan cifte bak, o ciftte PWM'i yuksek olan motor arizali.
+             (Eski kural "normal ortalamadan en cok sapan motor" idi; manevra sirasinda iki motor birlikte
+             saptigi icin %94 dogru cikti. Cift kurali kayitli uc ariza ucusunda %100 dogru: manevrali,
+             hover ve daire. Olcum: analiz/model_egit.py --manevra-ariza.)
         """
         rj = self.rejim(mod)
         if rj is None:
@@ -70,30 +77,41 @@ class MahalanobisModeli:
         voltaj, akim = x[4], x[5]
         if abs(voltaj - (BATARYA_BOS_V - BATARYA_DIRENC_OHM * akim)) > BATARYA_ARTIK_ESIK_V:
             return 'batarya'
-        ort = self.rejimler[rj]['ortalama']
-        sapma = [abs(x[i] - ort[i]) for i in range(4)]
-        return 'motor%d' % (sapma.index(max(sapma)) + 1)
+        fark12 = x[0] - x[1]       # motor 1 - motor 2
+        fark34 = x[2] - x[3]       # motor 3 - motor 4
+        if abs(fark12) >= abs(fark34):
+            return 'motor1' if fark12 > 0 else 'motor2'
+        return 'motor3' if fark34 > 0 else 'motor4'
 
 
 class AnomaliDedektoru:
     """
     Canli kullanim: modeli bir "kapi" ile sarar.
 
-    Model sadece havada, sabit hover/daire ucusunda ogrendi. Yerde, kalkista, inista ve
+    Model havada ogrendi: hover rejimi (v2) hover + manevrali ucus (kare, durup kalkma, yana ucus,
+    yerinde donus, tirmanma), daire rejimi sabit daire ucusu. Yerde, kalkista, inista ve
     mod degisimlerinden sonraki ilk saniyelerde motor degerleri farkli olur; orada karar vermek
     yanlis alarm uretir. Bu yuzden karar sadece kapi acikken verilir:
       - motorlar calisiyor (armed)
       - irtifa en az MIN_IRTIFA_M (kalkis bitti)
-      - ucus modu modelde taniniyor (GUIDED/LOITER/CIRCLE)
+      - ucus modu modelde taniniyor (v2: GUIDED/LOITER/AUTO/CIRCLE; liste model dosyasinda)
       - bu kosullar en az BEKLEME_SN saniyedir kesintisiz sagliyor (gecis anlari bitti)
+
+    ONAY_SAYISI: model ust uste bu kadar karar (saniyede bir) sinirin ustunde derse alarm acilir.
+    Ruzgarli ucusta ani esintiler 1 saniyelik yanlis alarmlar uretti (kayitta 49 tane, biri 2 sn, gerisi 1 sn).
+    Ariza alarmlari ise ariza boyunca kesintisiz surdu. 3 ardisik karar kayitlardaki butun yanlis alarmlari
+    sildi, 28 arizanin hepsi yine yakalandi, en fazla 3 sn gecikmeyle. Skor her saniye gosterilir;
+    sadece alarm kararini bekletir. Olcum: 1 Hz kayitlarla (manevra + ruzgar ucuslari, 8 Aralik).
     """
     MIN_IRTIFA_M = 9.0
     BEKLEME_SN = 5.0
+    ONAY_SAYISI = 3
 
     def __init__(self, model):
         self.model = model
         self.hazir_baslangic = None
         self.onceki_rejim = None
+        self.ardisik = 0          # ust uste kac karar sinirin ustundeydi
 
     def karar(self, simdi, d):
         """
@@ -101,6 +119,7 @@ class AnomaliDedektoru:
         d     : {'mod','armed','irtifa','m1'..'m4','voltaj','akim'} son bilinen degerler
         Donus : (sebep, mesafe, esik, alarm)
                 sebep None ise karar verildi; degilse karar yok ve sebep yazili (mesafe/esik/alarm None).
+                alarm: mesafe > esik ust uste ONAY_SAYISI kez olduysa True.
         """
         rj = self.model.rejim(d.get('mod'))
         kapi = None
@@ -116,16 +135,19 @@ class AnomaliDedektoru:
         self.onceki_rejim = rj if kapi is None else None
 
         if kapi is not None:
+            self.ardisik = 0
             return kapi, None, None, None
         if simdi - self.hazir_baslangic < self.BEKLEME_SN:
+            self.ardisik = 0
             return 'gecis bekleniyor', None, None, None
 
         x = [d['m1'], d['m2'], d['m3'], d['m4'], d['voltaj'], d['akim']]
         r = self.model.degerlendir(d['mod'], x)
         if r is None:
             return 'olcum eksik', None, None, None
-        md, esik, alarm = r
-        return None, md, esik, alarm
+        md, esik, ustunde = r
+        self.ardisik = self.ardisik + 1 if ustunde else 0
+        return None, md, esik, self.ardisik >= self.ONAY_SAYISI
 
     def tur(self, d):
         """Alarm anindaki ariza turu ('batarya' / 'motor1'..'motor4'). d: karar() ile ayni sozluk."""

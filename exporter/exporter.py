@@ -45,7 +45,11 @@ TURLER = ['batarya', 'motor1', 'motor2', 'motor3', 'motor4']
 
 DRONE_ID = 'sitl_1'
 
-MODEL_YOLU = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'model', 'mahalanobis_v1.json')
+# v2: hover modeli manevrali ucuslarla da egitildi (analiz/model_egit.py --manevra). v2 dosyasi yoksa v1 kullanilir.
+_MODEL_KLASOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'model')
+MODEL_YOLU = os.path.join(_MODEL_KLASOR, 'mahalanobis_v2.json')
+if not os.path.exists(MODEL_YOLU):
+    MODEL_YOLU = os.path.join(_MODEL_KLASOR, 'mahalanobis_v1.json')
 # Eğitim verisi saniyede bir kaydedilmişti; model canlıda da saniyede bir bakar.
 KARAR_PERIYODU_SN = 1.0
 
@@ -163,7 +167,7 @@ def main():
 
     try:
         dedektor = AnomaliDedektoru(MahalanobisModeli.yukle(MODEL_YOLU))
-        print("Anomali modeli yüklendi:", os.path.normpath(MODEL_YOLU))
+        print("Anomali modeli yüklendi:", os.path.normpath(MODEL_YOLU), flush=True)
     except (OSError, ValueError, KeyError) as hata:
         dedektor = None
         print(f"UYARI: anomali modeli yüklenemedi ({hata}); sadece jamming kuralı çalışacak.")

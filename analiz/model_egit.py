@@ -1,8 +1,16 @@
 """
 Normal ucus verisinden Mahalanobis modelini egitir ve model/mahalanobis_v1.json olarak kaydeder.
+--manevra verilirse hover modeline manevrali ucuslar da eklenir ve model/mahalanobis_v2.json yazilir
+(v1 dosyasina dokunulmaz).
 
 Kullanim (repo kokunden):
   venv/bin/python analiz/model_egit.py HOVER.csv DAIRE.csv BAGIMSIZ_NORMAL.csv
+  venv/bin/python analiz/model_egit.py HOVER.csv DAIRE.csv BAGIMSIZ_NORMAL.csv \
+      --manevra M1.csv M2.csv --manevra-sinav M3.csv --manevra-ariza ARIZA.csv
+
+  --manevra        exporter/manevra_ucus.py ile kaydedilmis arizasiz ucuslar: hover egitimine eklenir
+  --manevra-sinav  egitime GIRMEYEN arizasiz manevrali ucus: yanlis alarm sinavi
+  --manevra-ariza  manevrali ariza ucusu: her ariza yakalandi mi, motor dogru mu sinavi
 
 Model = her ucus rejimi (hover, daire) icin 3 sey:
   1) ortalama        : normal ucusta 6 sayinin (4 motor, voltaj, akim) tipik degeri
@@ -105,25 +113,55 @@ def egit(normal_satirlar):         # sadece etiketi 'normal' olan, süzülmüş 
 # ---------------------------------------------------------------------------
 # KISIM 5: main() - eğit, kaydet, sına
 # ---------------------------------------------------------------------------
+def secenekler(args):
+    """'--manevra a.csv b.csv --manevra-sinav c.csv' gibi yazilanlari sozluge cevirir."""
+    sec, ad = {}, None
+    for a in args:
+        if a.startswith('--'):
+            ad = a[2:]
+            sec[ad] = []
+        elif ad is None:
+            raise SystemExit(f'Beklenmeyen kelime: {a}')
+        else:
+            sec[ad].append(a)
+    bilinmeyen = set(sec) - {'manevra', 'manevra-sinav', 'manevra-ariza'}
+    if bilinmeyen:
+        raise SystemExit(f'Bilinmeyen secenek: {", ".join(sorted(bilinmeyen))}')
+    return sec
+
+
 def main():
+    global CIKTI
     # sys.argv[1:4] = terminalde program adından sonra yazılan ilk 3 kelime (sıra: hover, daire, bağımsız normal).
     # Sırayla üç değişkene konur
     hover_csv, daire_csv, bagimsiz_csv = sys.argv[1:4]
+    sec = secenekler(sys.argv[4:])  # --manevra ... gibi ek seçenekler (yoksa boş sözlük)
     hover = segmentle(pd.read_csv(hover_csv))   # hover CSV'sini oku, segment sütunlarını ekle
     daire = segmentle(pd.read_csv(daire_csv))   # daire CSV'sini oku, segment sütunlarını ekle
+    # v2: manevralı arızasız uçuşlar hover eğitimine eklenir. AUTO modu (görev uçuşu) da hover modeline bağlanır.
+    manevra = [segmentle(pd.read_csv(f)) for f in sec.get('manevra', [])]
+    rejimler = dict(REJIMLER)
+    if manevra:
+        CIKTI = os.path.join(KOK, 'model', 'mahalanobis_v2.json')
+        rejimler['hover'] = REJIMLER['hover'] + ['AUTO']
 
     # Model dosyasının iskeleti. 'rejimler' şimdilik boş, aşağıdaki döngüde dolacak
-    model = {'versiyon': 1, 'tarih': datetime.date.today().isoformat(),
+    model = {'versiyon': 2 if manevra else 1, 'tarih': datetime.date.today().isoformat(),
              'ozellikler': OZELLIKLER, 'cozunurluk': COZUNURLUK,
              'esik_carpani': ESIK_CARPANI, 'kirpma_sn': KIRPMA_SN, 'rejimler': {}}
     # Döngü iki kere döner: önce ad='hover', d=hover tablosu; sonra ad='daire', d=daire tablosu
     for ad, d in (('hover', hover), ('daire', daire)):
         # Önce etiketi 'normal' olan satırları seç, sonra temiz_satirlar ile süz. Arızalı satırlar buraya HİÇ girmez
         normal = temiz_satirlar(d[d['etiket'] == 'normal'], REJIMLER[ad])
+        if ad == 'hover' and manevra:   # v2: manevralı uçuşların normal satırları da hover eğitimine girer
+            ekler = [temiz_satirlar(m_[m_['etiket'] == 'normal'], REJIMLER[ad]) for m_ in manevra]
+            print(f"[hover] eski hover satiri {len(normal)} + manevrali ucuslardan " +
+                  " + ".join(str(len(e)) for e in ekler) + " satir")
+            normal = pd.concat([normal] + ekler)
         ort, P, esik, md_max, n = egit(normal)  # modeli hesapla
         # Bu rejimin sonuçlarını model sözlüğüne yaz. numpy sayıları json'a doğrudan yazılamaz;
         # tolist() ve float() onları normal Python listesine/sayısına çevirir
-        model['rejimler'][ad] = {'modlar': REJIMLER[ad], 'egitim_satiri': n,
+        model['rejimler'][ad] = {'modlar': rejimler[ad], 'egitim_satiri': n,
                                  'ortalama': ort.tolist(), 'ters_kovaryans': P.tolist(),
                                  'egitimdeki_en_uzak': float(md_max), 'esik': float(esik)}
         print(f"[{ad}] egitim satiri {n} | egitimdeki en uzak mesafe {md_max:.2f} | esik {esik:.2f}")  # ekrana özet
@@ -181,6 +219,39 @@ def main():
                 zayif = (et, oran)
         print(f"{ad:6} {yak}/{top} arizali satir yakalandi (%{100 * yak / top:.1f}) | "
               f"en zor ariza: {zayif[0]}, mesafesi esigin {zayif[1]:.1f} kati")
+
+    # -------- SINAV 3 ve 4: manevralı uçuşlar (sadece seçenek verildiyse) --------
+    for f in sec.get('manevra-sinav', []):
+        print(f"\n=== SINAV 3: egitime girmeyen manevrali ucus ({os.path.basename(f)}) -> yanlis alarm var mi? ===")
+        d = temiz_satirlar(segmentle(pd.read_csv(f)).query("etiket == 'normal'"), REJIMLER['hover'])
+        r = puanla(d)
+        print(f"GUIDED {len(r):4d} satir | yanlis alarm {sum(a for _, _, a in r)} | "
+              f"en yuksek skor {max(md / es for md, es, _ in r):.2f} (1'in ustu alarm)")
+    for f in sec.get('manevra-ariza', []):
+        print(f"\n=== SINAV 4: manevrali ariza ucusu ({os.path.basename(f)}) -> yakalandi mi, motor dogru mu? ===")
+        d = segmentle(pd.read_csv(f))
+        ar = temiz_satirlar(d[d['etiket'] != 'normal'], REJIMLER['hover'])
+        top = yak = dogru = 0
+        print(f"{'ariza':16s} {'satir':>5s} {'alarm':>5s} {'en kucuk skor':>13s} {'tur dogru':>9s}")
+        for et, g in ar.groupby('etiket'):
+            gercek = 'batarya' if et.startswith('batt') else et.split('_')[0]
+            sk, al, dg = [], 0, 0
+            for mod, *x in g[['mod'] + OZELLIKLER].itertuples(index=False, name=None):
+                x = [float(v) for v in x]
+                r = m.degerlendir(mod, x)
+                if r is None:
+                    continue
+                sk.append(r[0] / r[1])
+                if r[2]:
+                    al += 1
+                    dg += int(m.tur(mod, x) == gercek)
+            top += len(sk); yak += al; dogru += dg
+            print(f"{et:16s} {len(sk):5d} {al:5d} {min(sk):13.2f} {dg:5d}/{al}")
+        print(f"TOPLAM: {yak}/{top} arizali satir yakalandi (%{100 * yak / top:.1f}), "
+              f"alarmlarin %{100 * dogru / max(yak, 1):.1f}'inde motor/batarya dogru")
+        dn = temiz_satirlar(d[d['etiket'] == 'normal'], REJIMLER['hover'])
+        r = puanla(dn)
+        print(f"Ayni ucusun arizasiz saniyeleri: {len(r)} satir, yanlis alarm {sum(a for _, _, a in r)}")
 
 
 if __name__ == '__main__':         # dosya doğrudan çalıştırılırsa main() çalışır; başka dosya import ederse çalışmaz
