@@ -102,6 +102,13 @@ class AnomaliDedektoru:
     Ariza alarmlari ise ariza boyunca kesintisiz surdu. 3 ardisik karar kayitlardaki butun yanlis alarmlari
     sildi, 28 arizanin hepsi yine yakalandi, en fazla 3 sn gecikmeyle. Skor her saniye gosterilir;
     sadece alarm kararini bekletir. Olcum: 1 Hz kayitlarla (manevra + ruzgar ucuslari, 8 Aralik).
+
+    Alarm acikken kapi kapanirsa alarm KAPANMAZ (motorlar calistigi surece). Agir motor arizasinda
+    drone bir an 9 m'nin altina dustu, kapi "irtifa dusuk" deyip kapandi ve en ciddi arizada alarm
+    sondu (9 Aralik ruzgarli arizali ucus: motor1_0.7 ve motor4_0.7). Simdi boyle bir anda karar()
+    sebebi yazar ama alarm=True doner: "karar verilemiyor, son durum: ariza". Operator LAND/RTL'ye
+    gecerse de (mod taninmiyor) ayni sey olur. Kapi yeniden acilinca ilk karar belirler: sinirin
+    ustundeyse alarm surer (3 karar yeniden beklenmez), altindaysa kapanir. Motorlar durunca kapanir.
     """
     MIN_IRTIFA_M = 9.0
     BEKLEME_SN = 5.0
@@ -112,6 +119,17 @@ class AnomaliDedektoru:
         self.hazir_baslangic = None
         self.onceki_rejim = None
         self.ardisik = 0          # ust uste kac karar sinirin ustundeydi
+        self.son_alarm = False    # son verilen kararda alarm acik miydi
+        self.tutuluyor = False    # karar verilemiyor ama alarm son karara gore acik tutuluyor
+
+    def _karar_yok(self, sebep):
+        """Kapi kapali / karar yok. Alarm aciksa ve motorlar calisiyorsa acik tutulur."""
+        if sebep != 'motorlar kapali' and (self.son_alarm or self.tutuluyor):
+            self.tutuluyor = True
+            return sebep, None, None, True
+        self.son_alarm = False
+        self.tutuluyor = False
+        return sebep, None, None, None
 
     def karar(self, simdi, d):
         """
@@ -120,6 +138,7 @@ class AnomaliDedektoru:
         Donus : (sebep, mesafe, esik, alarm)
                 sebep None ise karar verildi; degilse karar yok ve sebep yazili (mesafe/esik/alarm None).
                 alarm: mesafe > esik ust uste ONAY_SAYISI kez olduysa True.
+                Karar yokken de alarm True olabilir: alarm acikken kapi kapandi, son durum tutuluyor.
         """
         rj = self.model.rejim(d.get('mod'))
         kapi = None
@@ -136,18 +155,24 @@ class AnomaliDedektoru:
 
         if kapi is not None:
             self.ardisik = 0
-            return kapi, None, None, None
+            return self._karar_yok(kapi)
         if simdi - self.hazir_baslangic < self.BEKLEME_SN:
             self.ardisik = 0
-            return 'gecis bekleniyor', None, None, None
+            return self._karar_yok('gecis bekleniyor')
 
         x = [d['m1'], d['m2'], d['m3'], d['m4'], d['voltaj'], d['akim']]
         r = self.model.degerlendir(d['mod'], x)
         if r is None:
-            return 'olcum eksik', None, None, None
+            return self._karar_yok('olcum eksik')
         md, esik, ustunde = r
-        self.ardisik = self.ardisik + 1 if ustunde else 0
-        return None, md, esik, self.ardisik >= self.ONAY_SAYISI
+        if self.tutuluyor:
+            # tutulan alarmdan sonraki ilk karar: ustundeyse alarm surer, degilse kapanir
+            self.ardisik = max(self.ardisik + 1, self.ONAY_SAYISI) if ustunde else 0
+            self.tutuluyor = False
+        else:
+            self.ardisik = self.ardisik + 1 if ustunde else 0
+        self.son_alarm = self.ardisik >= self.ONAY_SAYISI
+        return None, md, esik, self.son_alarm
 
     def tur(self, d):
         """Alarm anindaki ariza turu ('batarya' / 'motor1'..'motor4'). d: karar() ile ayni sozluk."""

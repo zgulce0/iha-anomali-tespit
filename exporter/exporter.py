@@ -180,6 +180,7 @@ def main():
         print(f"Operatör ekranı: http://localhost:{ekran_port}/   3B harita: http://localhost:{ekran_port}/harita")
     sonraki_karar = time.monotonic()
     onceki_alarm = False
+    son_tur = None          # son verilen kararda alarmın türü (karar verilemezken alarm tutulursa kullanılır)
     model_ozet = 'model: henüz karar yok'
 
     while True:
@@ -318,8 +319,14 @@ def main():
             sebep, mesafe, esik, alarm = dedektor.karar(an, durum)
             if sebep is None:
                 tur = dedektor.tur(durum) if alarm else None
+                son_tur = tur
                 anomali_yaz(mesafe / esik, alarm, tur)
                 model_ozet = f"model {mesafe:.2f}/{esik:.2f}" + (f" ALARM ({tur})" if alarm else "")
+            elif alarm:
+                # alarm açıkken karar verilemez oldu (ör. arızadan irtifa 9 m altına düştü): son durumu tut
+                tur = son_tur
+                anomali_yaz(None, True, tur)
+                model_ozet = f"model: karar verilemiyor ({sebep}), son durum ALARM ({tur})"
             else:
                 anomali_yaz(None, False)
                 alarm = False

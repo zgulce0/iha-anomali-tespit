@@ -260,6 +260,7 @@ class EkranDurumu:
         self.kayik_olayi = None           # sürmekte olan "GPS sıçraması geri alınmadı" (sarı) olayı
         self.alarm_baslangic = None
         self.uyari_verildi = False
+        self.son_alarm_aciklama = None    # alarm açıkken model karar veremezse gösterilecek son açıklama
         self.gps_son = None               # GPS alarmının (jamming/spoofing) en son görüldüğü an
         self.model_bas = None             # sürmekte olan model alarmının başladığı an
         self.model_gps_bagli = False      # o alarm GPS olayına bağlı kısa sapma mı (ilk 5 sn)
@@ -309,6 +310,12 @@ class EkranDurumu:
                       f"'{aciklama['tur_kendi']}' diyor. İkisi ayrışıyor.", flush=True)
             if not alarm:
                 self.uyari_verildi = False
+            self.son_alarm_aciklama = aciklama if alarm else None
+        elif alarm and getattr(self, 'son_alarm_aciklama', None) is not None:
+            # Alarm açıkken model karar veremez oldu (ör. arızadan irtifa düştü): son alarmı göstermeye devam et
+            aciklama = dict(self.son_alarm_aciklama)
+            aciklama['cumle'] = (f"{aciklama['cumle']} Şu an yeni karar verilemiyor "
+                                 f"({TUTMA_METNI.get(sebep, sebep)}); alarm son karara göre açık tutuluyor.")
         jam = jamming_aciklama(uydu, fix) if jam_aktif else spoof
         jam_aktif = jam is not None
         s = _hms(saat)
@@ -518,9 +525,17 @@ def _temiz(o):
 SEBEP_METNI = {
     'motorlar kapali': 'Sebep: motorlar kapalı.',
     'irtifa dusuk': f'Sebep: irtifa düşük. Model {MIN_IRTIFA_M:g} m üstünde ve {BEKLEME_SN:g} saniye sabit uçuştan sonra devreye girer.',
-    'mod taninmiyor': 'Sebep: uçuş modu modelde yok. Model sadece GUIDED, LOITER ve CIRCLE modlarında karar verir.',
+    'mod taninmiyor': 'Sebep: uçuş modu modelde yok. Model sadece GUIDED, LOITER, AUTO ve CIRCLE modlarında karar verir.',
     'gecis bekleniyor': f'Sebep: mod ya da irtifa yeni değişti. Model {BEKLEME_SN:g} saniye sabit uçuş bekliyor.',
     'olcum eksik': 'Sebep: bir ölçüm henüz gelmedi.',
+}
+
+# Alarm açıkken karar verilemezse alarm cümlesine eklenen kısa neden
+TUTMA_METNI = {
+    'irtifa dusuk': f"irtifa {MIN_IRTIFA_M:g} m'nin altına indi",
+    'mod taninmiyor': 'uçuş modu değişti (ör. LAND ya da RTL)',
+    'gecis bekleniyor': 'koşullar yeni düzeldi, model birkaç saniye bekliyor',
+    'olcum eksik': 'bir ölçüm gelmedi',
 }
 
 
