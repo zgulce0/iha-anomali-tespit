@@ -10,6 +10,7 @@ from aciklama import Aciklayici
 from ekran import EkranDurumu, sunucu_baslat
 from spoof_tespit import SpoofIzleyici, spoofing_aciklama, kayik_aciklama
 from harita import HaritaDurumu
+from kamera_tespit import KameraIzleyici, kamera_aciklama, kamera_ozet, GK_ESIK, PENCERE_AD, KARARLAR
 
 # --- Prometheus metriklerini tanımla ---
 
@@ -42,6 +43,16 @@ anomali_aktif = Gauge('drone_anomaly_active', 'Model şu an karar veriyor mu (1=
 # Alarm sırasında arızanın türü. 5 seri her zaman var; alarmdayken sadece biri 1, diğerleri 0.
 anomali_tur = Gauge('drone_anomaly_type', 'Arıza türü (1=alarm şu an bu türde, 0=değil)', ['drone_id', 'tur'])
 TURLER = ['batarya', 'motor1', 'motor2', 'motor3', 'motor4']
+
+# GPS - kamera - ivmeolcer karsilastirmasi (exporter/kamera_tespit.py). Kamera yalnizca OPTIK=1 ile acilan
+# sistemde vardir; yoksa 'aktif' 0 kalir ve alarm verilmez.
+kamera_aktif = Gauge('drone_flow_active', 'GPS-kamera karşılaştırması çalışıyor mu (1=evet, 0=kamera yok ya da koşul sağlanmıyor)', ['drone_id'])
+kamera_fark = Gauge('drone_flow_gps_diff_ratio', 'GPS-kamera hız farkı / eşik, pencere başına (1.0 = sınır)', ['drone_id', 'pencere'])
+kamera_gi = Gauge('drone_flow_gps_imu_change', 'GPS hız değişimi ile ivmeölçer farkı, 2 sn (m/s, sınır 0.24)', ['drone_id'])
+kamera_ki = Gauge('drone_flow_cam_imu_change', 'Kamera hız değişimi ile ivmeölçer farkı, 3 sn (m/s, sınır 0.80)', ['drone_id'])
+kamera_alarm = Gauge('drone_flow_alarm', 'GPS hızı ile kamera hızı uyuşmuyor (1=alarm)', ['drone_id'])
+# Alarm sırasında karar: 3 seri her zaman var, alarmdayken sadece biri 1.
+kamera_karar = Gauge('drone_flow_suspect', 'GPS-kamera alarmında karar (1=şu an bu karar): gps / kamera / belirsiz', ['drone_id', 'karar'])
 
 DRONE_ID = 'sitl_1'
 
@@ -82,6 +93,8 @@ jam_durum = {'son': None, 'hazir': False}
 SPOOF_TUTMA_SN = 30
 spoof = SpoofIzleyici(kilit_sn=SPOOF_TUTMA_SN)
 spoof_durum = {'alarm': False, 'sonuc': None, 'kayik': None}
+kamera = KameraIzleyici()
+kamera_durum = {'alarm': False, 'karar': None}
 
 
 # Prometheus değerleri birkaç saniyede bir okur; sıçrama anındaki yüksek NIS ise yarım saniye sürer.
@@ -121,6 +134,36 @@ def anomali_yaz(skor, alarm, tur=None):
         anomali_tur.labels(drone_id=DRONE_ID, tur=t).set(1 if (alarm and t == tur) else 0)
 
 
+KARAR_ADI = {'gps': 'GPS şüpheli', 'kamera': 'kamera şüpheli', 'belirsiz': 'kaynak belli değil'}
+
+
+def kamera_yaz(d):
+    """Her OPTICAL_FLOW adımında: Prometheus değerleri ve alarm başlangıç/bitiş/karar değişimi satırları."""
+    nan = float('nan')
+    kamera_aktif.labels(drone_id=DRONE_ID).set(1 if d['izleniyor'] else 0)
+    oranlar = d.get('oranlar') or {}
+    for n in GK_ESIK:
+        v = oranlar.get(n)
+        kamera_fark.labels(drone_id=DRONE_ID, pencere=PENCERE_AD[n]).set(nan if v is None else v)
+    gi = (d.get('gi') or {}).get(20)
+    kamera_gi.labels(drone_id=DRONE_ID).set(nan if gi is None else gi)
+    kamera_ki.labels(drone_id=DRONE_ID).set(nan if d.get('ki') is None else d['ki'])
+    kamera_alarm.labels(drone_id=DRONE_ID).set(1 if d['alarm'] else 0)
+    for k in KARARLAR:
+        kamera_karar.labels(drone_id=DRONE_ID, karar=k).set(1 if (d['alarm'] and d['karar'] == k) else 0)
+    simdi = datetime.now()
+    if d['alarm'] and not kamera_durum['alarm']:
+        _, fark, n = d['tepe']
+        print(f"{simdi:%H:%M:%S} GPS-KAMERA ALARMI BAŞLADI | {PENCERE_AD[n]} penceresi: fark {fark:.2f} m/s "
+              f"(sınır {GK_ESIK[n]:.2f}) | karar: {KARAR_ADI[d['karar']]}", flush=True)
+    elif d['alarm'] and d['karar'] != kamera_durum['karar']:
+        print(f"{simdi:%H:%M:%S} GPS-kamera alarmı: karar {KARAR_ADI[d['karar']]} oldu", flush=True)
+    elif kamera_durum['alarm'] and not d['alarm']:
+        print(f"{simdi:%H:%M:%S} GPS-kamera alarmı bitti" + ("" if d['izleniyor'] else f" (izleme kesildi: {d['sebep']})"),
+              flush=True)
+    kamera_durum['alarm'], kamera_durum['karar'] = d['alarm'], d['karar']
+
+
 def spoof_ozet():
     s_ = spoof_durum['sonuc']
     if not spoof.aktif or s_ is None:
@@ -138,7 +181,8 @@ ISTENEN_HIZLAR = {27: 50, 30: 50, 24: 10,     # RAW_IMU, ATTITUDE: 50 Hz; GPS_RA
                   # Anomali modelinin girdileri: motor PWM, batarya, yer hızı. MAVProxy'de "set streamrate -1"
                   # iken (baslat.sh bunu ayarlıyor) bunlar istenmezse hiç gelmez ve model karar veremez.
                   36: 4, 147: 4, 74: 4,       # SERVO_OUTPUT_RAW, BATTERY_STATUS, VFR_HUD
-                  33: 10, 164: 5}             # harita için: GLOBAL_POSITION_INT 10 Hz, SIMSTATE (gerçek konum, sadece SITL) 5 Hz
+                  33: 10, 164: 5,             # harita için: GLOBAL_POSITION_INT 10 Hz, SIMSTATE (gerçek konum, sadece SITL) 5 Hz
+                  100: 10, 132: 10}           # GPS-kamera karşılaştırması: OPTICAL_FLOW, DISTANCE_SENSOR (OPTIK=1 ile)
 
 
 def mesaj_hizlarini_iste(baglanti):
@@ -245,6 +289,8 @@ def main():
                 jam_durum['hazir'] = True
                 print("GPS ilk 3D fix'i aldı, jamming tespiti devrede.")
 
+            kamera.gps(mesaj.vel, mesaj.cog, saglikli)
+
             # Anlık şüphe: bu paket jamming belirtisi taşıyor mu? (sadece hazırsa)
             if jam_durum['hazir'] and not saglikli:
                 jam_durum['son'] = simdi
@@ -299,6 +345,14 @@ def main():
 
         elif tip == 'ATTITUDE':
             spoof.attitude(mesaj.roll, mesaj.pitch, mesaj.yaw)
+            kamera.attitude(mesaj.roll, mesaj.pitch, mesaj.yaw)
+
+        elif tip == 'DISTANCE_SENSOR':
+            kamera.mesafe_sensoru(mesaj.current_distance)
+
+        elif tip == 'OPTICAL_FLOW':
+            kd = kamera.akis(time.monotonic(), mesaj.flow_comp_m_x, mesaj.flow_comp_m_y, mesaj.quality, son['armed'] == 1)
+            kamera_yaz(kd)
 
         elif tip == 'SCALED_PRESSURE':
             spoof.baro(mesaj.press_abs, saat=mesaj.time_boot_ms / 1000 if mesaj.time_boot_ms else None)
@@ -306,6 +360,7 @@ def main():
         elif tip == 'RAW_IMU':
             spoof.raw_imu(mesaj.xacc, mesaj.yacc, mesaj.zacc,
                           saat=mesaj.time_usec / 1e6 if mesaj.time_usec else None)
+            kamera.raw_imu(mesaj.xacc, mesaj.yacc, mesaj.zacc, mesaj.time_usec)
 
         an = time.monotonic()
         if an - son_istek >= 30:            # simülatör yeniden başlarsa hızlar sıfırlanır: ara ara tekrar iste
@@ -342,12 +397,18 @@ def main():
                 spoof_bilgi = spoofing_aciklama(spoof_durum['sonuc']) if spoof_durum['alarm'] else None
                 if spoof_bilgi is not None and spoof_durum.get('kalan') is not None:
                     spoof_bilgi['cipler'].append(['ALARM KAPANIŞI', f"yeni belirti olmazsa {spoof_durum['kalan']:.0f} sn sonra"])
+                if kamera.durum.get('alarm'):
+                    if spoof_bilgi is None:
+                        spoof_bilgi = kamera_aciklama(kamera.durum)
+                    else:   # Kalman alarmı ekranda; kamera kontrolünün kararı da çip olarak eklenir
+                        spoof_bilgi['cipler'].append(['KAMERA KONTROLÜ', kamera_aciklama(kamera.durum)['cipler'][-1][1]])
                 ekran.guncelle(datetime.now(), son, baglanti.flightmode, sebep,
                                (mesafe / esik) if sebep is None else None, alarm, jam_simdi,
                                son['uydu'], son['fix'], tur if sebep is None else None, spoof_bilgi,
                                konum=harita.konum_ozeti(),
                                gps_kayik=(kayik_aciklama(spoof_durum['kayik'], spoof_durum.get('kayik_v') or 0.0)
-                                          if spoof_durum['kayik'] is not None else None))
+                                          if spoof_durum['kayik'] is not None else None),
+                               kamera=kamera_ozet(kamera.durum, kamera.kamera_goruldu))
                 ed = ekran.durum
                 harita.kare(datetime.now(), son['armed'] == 1, spoof_durum['alarm'], jam_simdi,
                             ed.get('durum') == 'alarm', tur if (alarm and sebep is None) else None,
@@ -361,7 +422,8 @@ def main():
             son_yazdirma = an
             print(f"mod {baglanti.flightmode} | armed {son['armed']} | irtifa {son['irtifa']} | "
                   f"motor {son['m1']} {son['m2']} {son['m3']} {son['m4']} | "
-                  f"V {son['voltaj']} | A {son['akim']} | {model_ozet} | {spoof_ozet()}", flush=True)
+                  f"V {son['voltaj']} | A {son['akim']} | {model_ozet} | {spoof_ozet()} | "
+                  f"kamera: {kamera_ozet(kamera.durum, kamera.kamera_goruldu)}", flush=True)
 
 if __name__ == '__main__':
     main()

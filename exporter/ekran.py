@@ -281,7 +281,7 @@ class EkranDurumu:
                                'aciklama': None, 'skor': None, 'alarm_suresi_sn': None, 'oneri': None})
 
     def guncelle(self, saat, son, mod, sebep, skor, alarm, jam_aktif, uydu, fix, tur_kural=None, spoof=None, konum=None,
-                 gps_kayik=None):
+                 gps_kayik=None, kamera=None):
         """
         saat     : datetime (olay saatleri için)
         son      : exporter'daki "defter" ('armed','irtifa','voltaj','akim','m1'..'m4'; isteğe bağlı
@@ -294,7 +294,9 @@ class EkranDurumu:
         uydu,fix : son GPS değerleri (jamming açıklaması için)
         tur_kural: exporter'daki dedektor.tur() sonucu ('batarya'/'motor1'..'motor4'); alarm yoksa None
         konum    : rapordaki yol haritası için {'gercek','gps','son_guvenilir'} (harita.HaritaDurumu.konum_ozeti())
+        kamera   : GPS-kamera karşılaştırmasının kısa durumu (kamera_tespit.kamera_ozet()), normal durumdaki çip için.
         spoof    : GPS spoofing alarmı varsa spoof_tespit.spoofing_aciklama() sözlüğü, yoksa None.
+                   GPS-kamera alarmı (kamera_tespit.kamera_aciklama(), tur 'gps_kamera') da bu yoldan gelir.
                    Ekranda jamming ile aynı "GPS alarmı" yerini kullanır; ikisi birden varsa jamming gösterilir.
         gps_kayik: GPS sıçraması geri alınmadıysa spoof_tespit.kayik_aciklama() sözlüğü, yoksa None.
                    Kırmızı GPS alarmı yokken SARI "dikkat" olarak gösterilir (Telegram'a gitmez).
@@ -388,7 +390,7 @@ class EkranDurumu:
                 'motorlar': [son.get('m1'), son.get('m2'), son.get('m3'), son.get('m4')],
                 'uydu': uydu, 'fix': fix, 'sebep': sebep, 'skor': skor,
                 'aciklama': aciklama, 'jamming': jam, 'alarm_suresi_sn': sure, 'oneri': oneri,
-                'dikkat': dikkat,
+                'dikkat': dikkat, 'kamera': kamera,
                 # sarı durumun alt satırı ve çipleri (yoksa sayfa GPS'e bağlı kısa sapmanın varsayılanlarını kullanır)
                 'dikkat_alt': gps_kayik['alt'] if (durum == 'dikkat' and gps_kayik is not None) else None,
                 'dikkat_cipler': gps_kayik['cipler'] if (durum == 'dikkat' and gps_kayik is not None) else None,

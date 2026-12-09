@@ -676,6 +676,8 @@ function caprazCiz(d){
   } else if (d.durum === "jamming"){
     metin = (d.jamming && d.jamming.tur === "spoofing")
       ? "GPS spoofing tespiti ayrı çalışır (kendi Kalman filtremiz); model skoru bu alarmı değerlendirmez."
+      : (d.jamming && d.jamming.tur === "gps_kamera")
+      ? "GPS hızı kamera hızıyla karşılaştırılır; hangisinin yanlış olduğunu ivmeölçer söyler. Emin olamazsa \"belli değil\" der."
       : "GPS jamming kuralı ayrı çalışır; model skoru bu alarmı değerlendirmez.";
   }
   c.className = sinif;
@@ -701,7 +703,7 @@ function zamanCiz(d){
   const sonX = SIRA_Y.map(() => -1e9);
   (u.segmentler || []).forEach((s) => {
     const bitis = s.bit_sn === null ? u.sure_sn : s.bit_sn;
-    const xa = X(s.bas_sn), xb = X(bitis), w = Math.max(xb - xa, 6), gps = s.tip === "jamming" || s.tip === "spoofing";
+    const xa = X(s.bas_sn), xb = X(bitis), w = Math.max(xb - xa, 6), gps = s.tip === "jamming" || s.tip === "spoofing" || s.tip === "gps_kamera";
     const sure = Math.round(bitis - s.bas_sn);
     const txt = s.etiket + " · " + (s.devam ? "devam ediyor" : sure + " sn");
     g += '<rect class="blok' + (gps ? " gps" : s.tip === "gps_bagli" ? " dikkat" : "") + '" x="' + xa.toFixed(1) + '" y="' + (gps ? 94 : 64) + '" width="' + w.toFixed(1) + '" height="' + (gps ? 10 : 24) + '" rx="' + (gps ? 3 : 5) + '"><title>' + esc(txt) + '</title></rect>';
@@ -776,7 +778,8 @@ function kahramanCiz(d){
   } else if (k === "normal"){
     etiket = "İZLENİYOR";
     alt = u && u.son_alarm ? "son alarm " + u.son_alarm.bit + " · " + u.son_alarm.etiket + " " + u.son_alarm.sure_sn + " sn" : (u ? "bu uçuşta alarm yok" : "");
-    cipler = skorChip + chipHtml("İZLENEN SİNYAL", "6 (4 motor, voltaj, akım)") + chipHtml("REJİM", d.rejim || "—") + chipHtml("UÇUŞ SÜRESİ", u ? sureYaz(u.sure_sn) : "—");
+    cipler = skorChip + chipHtml("İZLENEN SİNYAL", "6 (4 motor, voltaj, akım)") + chipHtml("REJİM", d.rejim || "—") + chipHtml("UÇUŞ SÜRESİ", u ? sureYaz(u.sure_sn) : "—") +
+      chipHtml("GPS–KAMERA KONTROLÜ", d.kamera || "—");
   } else if (k === "izlenemiyor"){
     etiket = d.sebep === "motorlar kapali" ? "YERDE" : "İZLENEMİYOR";
     cipler = chipHtml("MOD", d.mod || "—") + chipHtml("İRTİFA", d.irtifa === null || d.irtifa === undefined ? "—" : sayi(d.irtifa, 1) + " m") +
@@ -846,12 +849,12 @@ function sesAdKaydet(){ try { if (Ses.ad) localStorage.setItem("iha_ses_ad", Ses
 /* Alarm cümleleri daha hızlı ve daha kalın (düşük perde) okunur, önünde kısa bir uyarı tonu çalar. Bazı sesler hız ve
    perde ayarını yok sayar; o durumda farkı ses seçimi belirler (sağ üstteki seçim kutusu). */
 const SES_HIZ = 1.05, SES_PERDE = 0.8;
-const SES_DENEME = "Motor 1 arızası şüphesi. Güvenli bir yerde in.";
+const SES_DENEME = "Motor 1 arızası şüphesi.";
 /* Okunan cümleler ekrandaki "olası" yargısıyla aynı kesinlikte kalır (şüphe), ama kısa ve emir kipindedir. */
 function sesMetni(a){
-  if (a.tur === "motor" && a.motor) return "Motor " + a.motor + " arızası şüphesi. Güvenli bir yerde in.";
-  if (a.tur === "batarya") return "Batarya sorunu şüphesi. Güvenli bir yerde in.";
-  if (a.tur === "belirsiz") return "Anomali var, neden belirsiz. Uçuşu kontrol et.";
+  if (a.tur === "motor" && a.motor) return "Motor " + a.motor + " arızası şüphesi.";
+  if (a.tur === "batarya") return "Batarya sorunu şüphesi.";
+  if (a.tur === "belirsiz") return "Anomali var, neden belirsiz.";
   return a.anons;
 }
 function trSesler(){ try { return window.speechSynthesis.getVoices().filter((v) => /^tr/i.test(v.lang)); } catch (e) { return []; } }
