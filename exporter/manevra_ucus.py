@@ -4,8 +4,9 @@
 # çizer, durur-kalkar, burnunu döndürür, yana uçar, tırmanır-alçalır. Bu sırada iki dosya kaydeder:
 #   ucus_<ad>_<tarih>.csv          -> saniyede bir satır: motorlar, voltaj, akım... (arıza modeli için,
 #                                     otomatik_ucus.py ile AYNI sütunlar + sonda 'bolum' ve 'yaw_hizi_dps')
-#   ucus_<ad>_<tarih>_kamera.csv   -> saniyede 10 satır: optical flow kamerası, GPS hızı, gerçek hız
-#                                     (kamera testinin yanlış alarm kontrolü için)
+#   ucus_<ad>_<tarih>_kamera.csv   -> saniyede 10 satır: optical flow kamerası, GPS hızı, gerçek hız,
+#                                     yatış/eğim açısı ve ivmeölçerin hız toplamı
+#                                     (kamera testinin yanlış alarm kontrolü; kamera-ivmeölçer karşılaştırması)
 #   ucus_<ad>_<tarih>_olaylar.csv  -> olayların saatleri
 #
 # İki çeşit uçuş:
@@ -36,6 +37,7 @@ from datetime import datetime
 from pymavlink import mavutil
 
 import otomatik_ucus as ou      # arm, kalkış, kayıt, arıza listesi, güvenli iniş buradan
+from spoof_tespit import govde_to_kd   # ivmeölçer: gövde ekseni -> kuzey/doğu (canlı spoof dedektörüyle aynı fonksiyon)
 
 BAGLANTI = 'udpin:127.0.0.1:14553'   # otomatik_ucus ve spoof_demo ile aynı kapı: aynı anda çalışmasınlar
 KOMUT_ARALIGI = 0.5                  # hız komutu 0,5 sn'de bir tekrar gönderilir (ArduPilot 3 sn komut gelmezse durur)
@@ -56,7 +58,11 @@ KUZEY, DOGU, GUNEY, BATI = (1, 0), (0, 1), (-1, 0), (0, -1)
 hedef = {'aktif': False, 'vk': 0.0, 'vd': 0.0, 'vz': 0.0, 'maske': MASKE_BURUN_GIDIS,
          'yaw': 0.0, 'yaw_hizi': 0.0, 'sonraki': 0.0}
 ek = {'bolum': 'hazirlik', 'yaw_hizi': None, 'yaw': None, 'gps': (None, None), 'ekf': (None, None),
-      'gercek': None, 'gercek_t': None, 'gercek_v': (None, None), 'mesafe': None}
+      'gercek': None, 'gercek_t': None, 'gercek_v': (None, None), 'mesafe': None,
+      # ivmeölçer: kuzey/doğu ivmesinin uçuş başından beri toplamı (m/s). Kendisi zamanla kayar; analizde
+      # sadece kısa pencerelerdeki DEĞİŞİMİ kullanılır (ör. 2 sn'de ivmeölçerin söylediği hız değişimi).
+      'aci': None, 'roll': None, 'pitch': None, 'imu_vk': 0.0, 'imu_vd': 0.0, 'imu_t': None, 'imu_n': 0,
+      'kamera_satir': 0, 'kamera_uyarildi': False}
 kamera_dosya = None
 
 
@@ -105,6 +111,16 @@ def guncelle(m):
     if tip == 'ATTITUDE':
         ek['yaw'] = math.degrees(m.yaw) % 360
         ek['yaw_hizi'] = math.degrees(m.yawspeed)
+        ek['aci'] = (m.roll, m.pitch, m.yaw)
+        ek['roll'], ek['pitch'] = math.degrees(m.roll), math.degrees(m.pitch)
+    elif tip == 'RAW_IMU' and ek['aci'] is not None:
+        t = m.time_usec / 1e6                                 # aracın kendi saati (sn)
+        if ek['imu_t'] is not None and 0 < t - ek['imu_t'] < 0.1:
+            an, ae = govde_to_kd(m.xacc, m.yacc, m.zacc, *ek['aci'])
+            ek['imu_vk'] += an * (t - ek['imu_t'])
+            ek['imu_vd'] += ae * (t - ek['imu_t'])
+            ek['imu_n'] += 1
+        ek['imu_t'] = t
     elif tip == 'GPS_RAW_INT' and m.vel != 65535 and m.cog != 65535:
         v, rota = m.vel / 100.0, math.radians(m.cog / 100.0)
         ek['gps'] = (v * math.cos(rota), v * math.sin(rota))
@@ -126,8 +142,10 @@ def guncelle(m):
         g, e, r = ek['gps'], ek['ekf'], ek['gercek_v']
         alanlar = [f'{time.monotonic() - ou.T0:.2f}', ek['bolum'], ou.durum['etiket'], _y(ek['yaw'], 1),
                    _y(m.flow_comp_m_x, 4), _y(m.flow_comp_m_y, 4), _y(ek['mesafe'], 2), m.quality,
-                   _y(g[0], 3), _y(g[1], 3), _y(e[0], 3), _y(e[1], 3), _y(r[0], 3), _y(r[1], 3)]
+                   _y(g[0], 3), _y(g[1], 3), _y(e[0], 3), _y(e[1], 3), _y(r[0], 3), _y(r[1], 3),
+                   _y(ek['roll'], 2), _y(ek['pitch'], 2), _y(ek['imu_vk'], 4), _y(ek['imu_vd'], 4), ek['imu_n']]
         kamera_dosya.write(','.join(str(a) for a in alanlar) + '\n')
+        ek['kamera_satir'] += 1
 
 
 def _y(x, n):
@@ -163,6 +181,12 @@ def satir_yaz(simdi):
     ou.dosya.write(','.join('' if a is None else str(a) for a in alanlar) + '\n')
     ou.dosya.flush()
     ou.durum['satir'] += 1
+    if simdi - ou.T0 > 15 and ek['kamera_satir'] == 0 and not ek['kamera_uyarildi']:
+        # 9 Aralik: sistem OPTIK=1 olmadan acilinca 3 ucusun kamera dosyasi bos kaldi, kimse fark etmedi
+        ek['kamera_uyarildi'] = True
+        print('UYARI: kameradan (OPTICAL_FLOW) hic mesaj gelmiyor, _kamera.csv bos kalacak. '
+              'Sistem OPTIK=1 ile acildi mi? (OPTIK=1 bash scripts/baslat.sh)  Ctrl+C ile durdurabilirsin.')
+        ou.olay('UYARI: kamera mesaji yok (OPTIK=1 degil mi?)')
     if simdi - ou.durum['son_yazdirma'] >= 10:
         ou.durum['son_yazdirma'] = simdi
         print(f"{simdi - ou.T0:5.0f} sn | {ou.durum['etiket']:<14} | {ek['bolum']:<18} | hiz {son['hiz']} | "
@@ -275,9 +299,9 @@ def ucus(tip, plan, ruzgar=None):
 
 def mesaj_hizlarini_iste():
     # Exporter'ın istediği hızlarla aynı (ATTITUDE 50, GPS 10, motor/batarya/VFR 4, SIMSTATE 5) + kamera,
-    # mesafe sensörü ve EKF hızı 10 Hz. Exporter kapalıyken de gerekli mesajlar gelsin diye.
+    # mesafe sensörü ve EKF hızı 10 Hz, ivmeölçer (RAW_IMU) 50 Hz. Exporter kapalıyken de gerekli mesajlar gelsin diye.
     for mid, hz in ((30, 50), (24, 10), (36, 4), (147, 4), (74, 4), (33, 10), (164, 5),
-                    (100, 10), (132, 10), (32, 10)):
+                    (100, 10), (132, 10), (32, 10), (27, 50)):
         ou.komut(mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, mid, int(1e6 / hz))
 
 
@@ -334,7 +358,8 @@ def main(argv=None):
     ou.olay_dosya.write('zaman_sn,olay\n')
     kamera_dosya = open(taban + '_kamera.csv', 'w')
     kamera_dosya.write('zaman_sn,bolum,etiket,yaw_der,comp_x,comp_y,mesafe,kalite,'
-                       'gps_k,gps_d,ekf_k,ekf_d,gercek_k,gercek_d\n')
+                       'gps_k,gps_d,ekf_k,ekf_d,gercek_k,gercek_d,'
+                       'roll_der,pitch_der,imu_vk,imu_vd,imu_n\n')
     ou.T0 = time.monotonic()
     ou.durum['son_yazdirma'] = ou.durum['sonraki_yazim'] = ou.durum['son_paket'] = ou.T0
     tur_sn = sum(p[1] for p in tur())
