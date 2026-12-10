@@ -4,3 +4,5 @@ __pycache__/
 *.log
 .env
 monitoring/alertmanager.yml
+# scripts/bina_indir.py ile indirilen OpenStreetMap verisi (her bilgisayarda bir kez indirilir)
+harita_veri/

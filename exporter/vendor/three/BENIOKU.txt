@@ -1,0 +1,2 @@
+three.js r160 (0.160.0), MIT lisansi (LICENSE.txt). Kaynak: npm "three".
+Sadece /ops sayfasinin kullandigi dosyalar kopyalandi; internetsiz calismasi icin depoda.

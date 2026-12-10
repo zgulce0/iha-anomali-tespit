@@ -13,6 +13,9 @@ Haritada üç konum ayrı çizilir:
             "son güvenilir konum" işe yarar).
 Yükseklik olarak ArduPilot'un yerden yüksekliği (barometre ağırlıklı) kullanılır.
 
+Operasyon haritası (/ops) için GPS-kamera-ivmeölçer kontrolünün son değerleri de burada tutulur
+(kamera_isle). Cesium haritası bunları kullanmaz.
+
 Ayrıca: iki konumun izleri, alarm anlarının iğneleri (spoofing, jamming, arıza) ve
 "son güvenilir konum" (GPS alarmı başlamadan hemen önceki GPS konumu).
 
@@ -35,6 +38,10 @@ M_DERECE = 111320.0
 IZ_HZ = 2.0                 # iz noktası sıklığı
 IZ_MAKS = 1800              # 15 dakikalık iz
 GUVENILIR_GERI_SN = 2.0     # son güvenilir konum: alarm başlangıcından bu kadar önceki GPS konumu
+HIZ_ORT_N = 30             # /ops'ta gösterilen kamera ve GPS hızı: son 30 ölçümün (3 sn) ortalaması.
+                           # 9 Aralık 3 uçuş, drone gerçekte dururken kamera hızının büyüklüğü: tek ölçümde en çok
+                           # 0,86 m/s, 1 sn ortalamada 0,40, 3 sn ortalamada 0,21. Sayfa 0,25 altını "duruyor" yazar.
+                           # Sadece gösterim; tespit kendi pencereleriyle çalışır, bundan etkilenmez.
 TEMIZ_HATA_M = 1.0          # GPS hatası bunun altındaysa GPS "doğru" sayılır (sürüklenme başlangıcı için)
 ANAHTAR_YOLU = os.path.expanduser(os.environ.get('CESIUM_ANAHTAR_DOSYASI', '~/.iha_cesium_token'))
 
@@ -86,6 +93,8 @@ class HaritaDurumu:
         self.ev = None
         self.son_guvenilir = None
         self.durum = {}
+        self.kamera = None       # GPS-kamera-ivmeölçer kontrolünün son durumu (/ops için), kamera_isle()
+        self._hizlar = deque(maxlen=HIZ_ORT_N)   # son kamera ve GPS hızları (ekranda gösterim ortalaması için)
         self._onceki = {'spoof': False, 'jam': False, 'model': False, 'armed': 0}
         self.simdi = time.monotonic
 
@@ -202,6 +211,34 @@ class HaritaDurumu:
             if not self._onceki['spoof']:
                 self.olay_ozet = None
 
+    def kamera_isle(self, d):
+        """kamera_tespit.KameraIzleyici.akis() sonucunu sayfa için sadeleştirip tutar (her OPTICAL_FLOW adımında).
+        Sayılar olduğu gibi; eşikler de eklenir ki sayfa kendi kopyasını tutmasın."""
+        from kamera_tespit import GK_ESIK, GI_ESIK, KI_ESIK
+        y = lambda v, n=3: None if v is None else round(v, n)
+        k = {'izleniyor': bool(d.get('izleniyor')), 'sebep': d.get('sebep'), 'alarm': bool(d.get('alarm')),
+             'karar': d.get('karar'), 'esik': {str(n): e for n, e in GK_ESIK.items()},
+             'gi_esik': {str(n): e for n, e in GI_ESIK.items()}, 'ki_esik': KI_ESIK}
+        kh = gh = None
+        if d.get('izleniyor') and d.get('kamera_hiz') is not None and d.get('gps_hiz') is not None:
+            self._hizlar.append((d['kamera_hiz'], d['gps_hiz']))
+            n = len(self._hizlar)
+            kh = (sum(a[0][0] for a in self._hizlar) / n, sum(a[0][1] for a in self._hizlar) / n)
+            gh = (sum(a[1][0] for a in self._hizlar) / n, sum(a[1][1] for a in self._hizlar) / n)
+        else:
+            self._hizlar.clear()
+        if d.get('izleniyor'):
+            k.update({'fark': {str(n): y(v) for n, v in (d.get('farklar') or {}).items()},
+                      'gi': {str(n): y(v) for n, v in (d.get('gi') or {}).items()}, 'gi_bayrak': bool(d.get('gi_bayrak')),
+                      'ki': y(d.get('ki')), 'ki_bayrak': bool(d.get('ki_bayrak')),
+                      'kamera_hiz': None if kh is None else [y(kh[0]), y(kh[1])],   # 3 sn ortalama (gösterim)
+                      'gps_hiz': None if gh is None else [y(gh[0]), y(gh[1])],
+                      'hiz_ort_n': len(self._hizlar),
+                      'alarm_sn': y(d.get('alarm_sn'), 1),
+                      'gi_goruldu': bool(d.get('gi_goruldu')), 'ki_goruldu': bool(d.get('ki_goruldu'))})
+        with self.kilit:
+            self.kamera = k
+
     def filtre_konum(self, konum):
         with self.kilit:
             self.filtre = konum
@@ -286,7 +323,7 @@ class HaritaDurumu:
                 'iz_gps': [p[1:4] for p in self.iz_gps],
                 'olaylar': [{k: v for k, v in x.items() if k != '_an'} for x in self.olaylar],
                 'son_guvenilir': self.son_guvenilir,
-                'ev': self.ev, 'durum': self.durum,
+                'ev': self.ev, 'durum': self.durum, 'kamera': self.kamera,
                 'simulasyon': self.gercek is not None,
             }
         return json.dumps(veri, ensure_ascii=False).encode('utf-8')

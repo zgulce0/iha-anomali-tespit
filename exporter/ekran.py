@@ -6,6 +6,9 @@ Operatör ekranı: exporter'ın yanında çalışan küçük, SADECE OKUMA yapan
   http://localhost:8088/rapor         son uçuşun olay raporu (ekran_rapor.html); ?n=1 bir önceki uçuş
   http://localhost:8088/gecmis        rapor verisi (JSON); ?n=0 son uçuş, ?n=1 bir önceki
   http://localhost:8088/harita        canlı 3B harita (harita_sayfa.html, veri: harita.py)
+  http://localhost:8088/ops           operasyon haritası (ops_sayfa.html): three.js ile, internetsiz çalışır.
+                                      Veri: /harita/veri ve /durum. Binalar: harita_veri/cevre.json
+                                      (scripts/bina_indir.py ile bir kez indirilir). three.js: exporter/vendor/three
 
 Sadece standart kütüphane. exporter.py her karar anında (saniyede bir) EkranDurumu.guncelle()
 çağırır; sunucu ayrı bir iş parçacığında çalışır. Sayfa kendisi saniyede bir /durum'u okur.
@@ -39,6 +42,11 @@ KLASOR = os.path.dirname(os.path.abspath(__file__))
 SAYFA_YOLU = os.path.join(KLASOR, 'ekran_sayfa.html')
 RAPOR_YOLU = os.path.join(KLASOR, 'ekran_rapor.html')
 HARITA_YOLU = os.path.join(KLASOR, 'harita_sayfa.html')
+OPS_YOLU = os.path.join(KLASOR, 'ops_sayfa.html')
+VENDOR_KLASOR = os.path.realpath(os.path.join(KLASOR, 'vendor'))
+CEVRE_YOLU = os.path.join(os.path.dirname(KLASOR), 'harita_veri', 'cevre.json')
+_TIPLER = {'.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8',
+           '.txt': 'text/plain; charset=utf-8'}
 MAKS_OLAY = 30
 MAKS_UCUS = 5              # bellekte tutulan uçuş sayısı
 MAKS_SERI = 7200           # uçuş başına skor örneği (saniyede 1 örnek ~ 2 saat)
@@ -182,7 +190,7 @@ class Ucus:
         gorulen = r.setdefault('gorulen', [])
         if not any(g['ne'] == jam['kisa'] for g in gorulen):
             gorulen.append({'saat': _hms(saat), 'ne': jam['kisa']})
-        baslik = jam['baslik'] if len(gorulen) == 1 else (
+        baslik = jam['baslik'] if (len(gorulen) == 1 or jam['baslik'] == 'GPS şüpheli') else (
             'GPS spoofing şüphesi (birden fazla belirti)' if jam['tur'] == 'spoofing' else jam['baslik'])
         r['tip'], r['etiket'], r['baslik'], r['ne'] = jam['tur'], 'GPS', baslik, jam['kisa']
         r['kanit'] = {'cumle': jam['cumle'], 'saat': _hms(saat), 'uydu': uydu, 'fix': fix, 'cipler': jam.get('cipler'),
@@ -564,6 +572,24 @@ def sunucu_baslat(durum, port=None, host=None, harita=None):
                 self._dosya(RAPOR_YOLU, 'ekran_rapor.html')
             elif yol in ('/harita', '/harita.html'):
                 self._dosya(HARITA_YOLU, 'harita_sayfa.html')
+            elif yol in ('/ops', '/ops.html'):
+                self._dosya(OPS_YOLU, 'ops_sayfa.html')
+            elif yol == '/ops/cevre.json':
+                # bina ve yol verisi (bina_indir.py); yoksa 404, sayfa binasız çizer
+                try:
+                    with open(CEVRE_YOLU, 'rb') as f:
+                        self._gonder(200, _TIPLER['.json'], f.read())
+                except OSError:
+                    self._gonder(404, 'text/plain; charset=utf-8', b'cevre.json yok')
+            elif yol.startswith('/ops/vendor/'):
+                # sadece exporter/vendor altındaki dosyalar (klasör dışına çıkan yol reddedilir)
+                tam = os.path.realpath(os.path.join(VENDOR_KLASOR, yol[len('/ops/vendor/'):]))
+                tip = _TIPLER.get(os.path.splitext(tam)[1])
+                if tam.startswith(VENDOR_KLASOR + os.sep) and tip and os.path.isfile(tam):
+                    with open(tam, 'rb') as f:
+                        self._gonder(200, tip, f.read(), onbellek=True)
+                else:
+                    self._gonder(404, 'text/plain; charset=utf-8', b'yok')
             elif yol == '/harita/veri' and harita is not None:
                 self._gonder(200, 'application/json; charset=utf-8', harita.json())
             elif yol == '/harita/anahtar':
@@ -591,11 +617,11 @@ def sunucu_baslat(durum, port=None, host=None, harita=None):
             except OSError:
                 self._gonder(500, 'text/plain; charset=utf-8', f'{ad} bulunamadı'.encode('utf-8'))
 
-        def _gonder(self, kod, tip, govde):
+        def _gonder(self, kod, tip, govde, onbellek=False):
             self.send_response(kod)
             self.send_header('Content-Type', tip)
             self.send_header('Content-Length', str(len(govde)))
-            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Cache-Control', 'max-age=3600' if onbellek else 'no-store')
             self.end_headers()
             self.wfile.write(govde)
 

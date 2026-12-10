@@ -10,7 +10,7 @@ from aciklama import Aciklayici
 from ekran import EkranDurumu, sunucu_baslat
 from spoof_tespit import SpoofIzleyici, spoofing_aciklama, kayik_aciklama
 from harita import HaritaDurumu
-from kamera_tespit import KameraIzleyici, kamera_aciklama, kamera_ozet, GK_ESIK, PENCERE_AD, KARARLAR
+from kamera_tespit import KameraIzleyici, kamera_aciklama, kamera_ozet, gps_birlesik, GK_ESIK, PENCERE_AD, KARARLAR
 
 # --- Prometheus metriklerini tanımla ---
 
@@ -93,6 +93,7 @@ jam_durum = {'son': None, 'hazir': False}
 SPOOF_TUTMA_SN = 30
 spoof = SpoofIzleyici(kilit_sn=SPOOF_TUTMA_SN)
 spoof_durum = {'alarm': False, 'sonuc': None, 'kayik': None}
+gps_bolum = {'bas': None, 'kal': False, 'kam': False}   # ekrandaki birleşik GPS alarmı (kamera_tespit.gps_birlesik)
 kamera = KameraIzleyici()
 kamera_durum = {'alarm': False, 'karar': None}
 
@@ -353,6 +354,7 @@ def main():
         elif tip == 'OPTICAL_FLOW':
             kd = kamera.akis(time.monotonic(), mesaj.flow_comp_m_x, mesaj.flow_comp_m_y, mesaj.quality, son['armed'] == 1)
             kamera_yaz(kd)
+            harita.kamera_isle(kd)
 
         elif tip == 'SCALED_PRESSURE':
             spoof.baro(mesaj.press_abs, saat=mesaj.time_boot_ms / 1000 if mesaj.time_boot_ms else None)
@@ -394,14 +396,21 @@ def main():
 
             if ekran is not None:
                 jam_simdi = jam_durum['son'] is not None and (an - jam_durum['son']) < JAM_TUTMA_SN
-                spoof_bilgi = spoofing_aciklama(spoof_durum['sonuc']) if spoof_durum['alarm'] else None
-                if spoof_bilgi is not None and spoof_durum.get('kalan') is not None:
-                    spoof_bilgi['cipler'].append(['ALARM KAPANIŞI', f"yeni belirti olmazsa {spoof_durum['kalan']:.0f} sn sonra"])
-                if kamera.durum.get('alarm'):
-                    if spoof_bilgi is None:
-                        spoof_bilgi = kamera_aciklama(kamera.durum)
-                    else:   # Kalman alarmı ekranda; kamera kontrolünün kararı da çip olarak eklenir
-                        spoof_bilgi['cipler'].append(['KAMERA KONTROLÜ', kamera_aciklama(kamera.durum)['cipler'][-1][1]])
+                # Ekranda tek GPS alarmı: Kalman ve kamera kontrolü aynı şeritte, ikisinin durumu ayrı satırda.
+                # Biri kapanıp diğeri sürse de alarm (ve süresi) kesilmez. Telegram kuralları ayrı ayrı çalışır.
+                kal_on, kam_on = spoof_durum['alarm'], bool(kamera.durum.get('alarm'))
+                if kal_on or kam_on:
+                    if gps_bolum['bas'] is None:
+                        gps_bolum.update(bas=an, kal=False, kam=False)
+                    gps_bolum['kal'] |= kal_on
+                    gps_bolum['kam'] |= kam_on
+                    spoof_bilgi = gps_birlesik(spoofing_aciklama(spoof_durum['sonuc']) if kal_on else None,
+                                               spoof_durum.get('kalan') if kal_on else None,
+                                               spoof_durum['kayik'], kamera.durum, gps_bolum)
+                    spoof_bilgi['sure_sn'] = int(an - gps_bolum['bas'])
+                else:
+                    gps_bolum['bas'] = None
+                    spoof_bilgi = None
                 ekran.guncelle(datetime.now(), son, baglanti.flightmode, sebep,
                                (mesafe / esik) if sebep is None else None, alarm, jam_simdi,
                                son['uydu'], son['fix'], tur if sebep is None else None, spoof_bilgi,

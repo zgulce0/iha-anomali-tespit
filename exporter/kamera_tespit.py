@@ -277,6 +277,73 @@ def kamera_aciklama(d):
                                   'belirsiz': 'belli değil'}[karar]]]}
 
 
+KARAR_KISA = {'gps': 'GPS şüpheli', 'kamera': 'kamera şüpheli', 'belirsiz': 'kaynak belli değil'}
+
+
+def gps_birlesik(kalman, kalman_kalan, kayik_m, kamera_d, bolum):
+    """Ekrandaki tek GPS alarmı: Kalman (spoof_tespit) ve GPS-kamera kontrolü aynı şeridi paylaşır.
+    Sadece GÖSTERİM: iki kontrolün hesabı ve kararı değişmez; Telegram kuralları ayrı ayrı çalışır.
+
+    kalman      : spoof_tespit.spoofing_aciklama() sözlüğü (Kalman alarmı açıksa) ya da None
+    kalman_kalan: Kalman alarmının yeni belirti olmazsa kapanmasına kalan sn, ya da None
+    kayik_m     : Kalman'ın sarı uyarısı (geri alınmamış GPS kayması, m) ya da None
+    kamera_d    : KameraIzleyici.durum
+    bolum       : {'bas': sn, 'kal': bool, 'kam': bool} bu GPS alarmı boyunca hangi kontrollerin açıldığı
+                  (exporter tutar); süre ilk açılandan sayılır.
+    Başlık: Kalman açıksa ya da kamera kontrolü "GPS şüpheli" diyorsa hep "GPS şüpheli" (biri kapanıp
+    diğeri sürünce başlık değişmesin). Sadece kamera kontrolü açık ve kararı başka ise onun başlığı."""
+    kam_on = bool(kamera_d.get('alarm'))
+    kam = kamera_aciklama(kamera_d) if kam_on else None
+    karar = kamera_d.get('karar') if kam_on else None
+    # her kontrolün o anki durumu (operatör ikisini ayrı satırda görür)
+    if kalman is not None:
+        k_durum = 'alarm' + (' (yükseklik)' if 'yükseklik' in kalman['baslik'] else '')
+        if kalman_kalan is not None:
+            k_durum += f", yeni belirti olmazsa {kalman_kalan:.0f} sn sonra kapanır"
+    elif kayik_m is not None:
+        k_durum = f"kırmızı kapandı; dikkat: geri alınmamış GPS kayması ~{_tr(kayik_m, 0)} m"
+    elif bolum.get('kal'):
+        k_durum = 'kapandı (yeni belirti görmedi)'
+    else:
+        k_durum = 'alarm vermedi'
+    if kam_on:
+        c_durum = 'alarm: ' + KARAR_KISA[karar]
+    elif not kamera_d.get('izleniyor'):
+        c_durum = f"kapalı ({kamera_d.get('sebep')})"
+    elif bolum.get('kam'):
+        c_durum = 'kapandı (GPS ile kamera yeniden uyuşuyor)'
+    else:
+        c_durum = 'normal (GPS ile kamera uyuşuyor)'
+    kontroller = [['KALMAN', k_durum], ['KAMERA KONTROLÜ', c_durum]]
+
+    gps_basligi = kalman is not None or karar == 'gps'
+    if gps_basligi:
+        if kalman is not None and kam_on:
+            cumle = f"İki kontrol de alarmda. Kalman: {kalman['kisa']}. Kamera kontrolü: {kam['cumle']}"
+        elif kalman is not None:
+            cumle = kalman['cumle']
+        else:
+            cumle = kam['cumle'] + (' Kalman alarmı kapandı (yeni belirti görmedi); kamera kontrolü GPS\'i hâlâ '
+                                    'şüpheli buluyor.' if bolum.get('kal') else '')
+        celiski = karar == 'kamera'      # Kalman GPS diyor, kamera kontrolü kamerayı şüpheli buluyor (seyrek)
+        sozluk = {'tur': 'spoofing' if kalman is not None else 'gps_kamera',
+                  'baslik': 'GPS şüpheli (kamera kontrolü çelişiyor)' if celiski else 'GPS şüpheli', 'cumle': cumle,
+                  'kisa': (kalman or kam)['kisa'],
+                  'oneri': ({'metin': 'GPS ve kamera çelişiyor; ikisine de tek başına güvenme.',
+                             'alt': 'İki kontrol de normale dönünce alarm kalkar.'} if celiski else
+                            {'metin': 'GPS hızına ve konumuna güvenme.',
+                             'alt': 'İki kontrol de normale dönünce alarm kalkar.'}),
+                  'anons': 'GPS şüpheli. GPS hızına ve konumuna güvenme.'}
+    else:
+        sozluk = dict(kam)
+    # çipler: önce iki kontrolün durumu, sonra açık olan kontrol(ler)in kanıtı
+    ek = (kalman['cipler'] if kalman is not None else []) + (kam['cipler'] if kam_on else [])
+    sozluk['cipler'] = kontroller + ek
+    sozluk['kontroller'] = kontroller
+    sozluk['karar'] = karar
+    return sozluk
+
+
 def kamera_ozet(d, goruldu=True):
     """Ekranin normal durumundaki kucuk cip ve log satiri icin kisa metin."""
     if not goruldu:

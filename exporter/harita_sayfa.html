@@ -70,6 +70,8 @@ html,body{height:100%;margin:0;background:var(--zemin);color:var(--yazi);font-fa
 .uyari-bant{position:absolute;left:50%;transform:translateX(-50%);top:64px;z-index:6;font-size:13px;
   background:#3A2A10;color:var(--kehribar);border:1px solid #6B4F17;border-radius:999px;padding:7px 14px}
 .cesium-viewer-bottom{z-index:4}
+body.operasyon .kart{border-color:#16465A;background:#060C13EE}
+body.operasyon .marka{color:var(--cyan)}
 /* büyük ekranlarda (ya da tarayıcı uzaklaştırılmışken) yazılar küçük kalmasın */
 @media (min-width:1700px){.ust,.kart,.uyari-bant{zoom:1.25}}
 @media (min-width:2200px){.ust,.kart,.uyari-bant{zoom:1.55}}
@@ -87,6 +89,7 @@ html,body{height:100%;margin:0;background:var(--zemin);color:var(--yazi);font-fa
   <label class="alt-baslik" for="gorunum">Görünüm</label>
   <select id="gorunum" class="dugme" aria-label="Harita görünümü">
     <option value="google">Gerçekçi 3B (Google)</option>
+    <option value="operasyon">Operasyon (koyu)</option>
     <option value="uydu">Uydu + binalar</option>
   </select>
   <a class="dugme" href="/">Operatör ekranı</a>
@@ -145,6 +148,22 @@ const OLCEK = 5;            // drone gerçekte ~0,5 m; haritada görünsün diye
 const RENK = {cyan: "#5AC8FA", kehribar: "#FFB84D", kirmizi: "#FF5C4D", yesil: "#3FD6A0", mor: "#B99CFF", beyaz: "#E8EEF5"};
 let viewer, veri = null, zemin = null, zeminKonum = null, gorunum = "google", googleKatman = null, osmKatman = null;
 let kameraModu = "takip", ilkUcus = false;
+// Takip kamerası: drone, izi, GPS'in sandığı yer ve çevre aynı karede görünsün diye geriden ve eğik bakar
+const TAKIP_UZAKLIK_M = 110, TAKIP_EGIM = -35, TAKIP_YON = 20;
+// Gölgeler gerçek saate göre değil, sabit bir saate göre çizilir (akşam demosunda harita kararmasın):
+// Konya, öğleden sonra 14.00 (11.00 UTC). Tarih: bugün.
+function golgeSaati() { const t = new Date(); t.setUTCHours(11, 0, 0, 0); return Cesium.JulianDate.fromDate(t); }
+// "Operasyon (koyu)" görünümü: Google 3B şehrin rengi koyu lacivert-turkuaza çevrilir. Sadece binalar ve zemin
+// boyanır; drone, izler ve alarm iğneleri kendi renklerinde kalır (alarm renkleri anlamını kaybetmesin).
+const OPERASYON_GOLGELENDIRICI = `
+void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
+  vec3 c = material.diffuse;
+  float l = dot(c, vec3(0.299, 0.587, 0.114));
+  l = smoothstep(0.02, 0.85, l);
+  vec3 koyu = vec3(0.020, 0.040, 0.065);
+  vec3 acik = vec3(0.180, 0.560, 0.700);
+  material.diffuse = mix(koyu, acik, pow(l, 1.35));
+}`;
 
 function mesajGoster(html) { $("mesaj-ic").innerHTML = html; $("mesaj").hidden = false; }
 
@@ -170,9 +189,16 @@ async function basla() {
     baseLayerPicker: false, geocoder: false, timeline: false, animation: false, homeButton: false,
     sceneModePicker: false, navigationHelpButton: false, infoBox: false, selectionIndicator: false,
     fullscreenButton: false, requestRenderMode: false,
+    msaaSamples: 4,             // kenar yumuşatma: bina ve çizgi kenarlarında tırtık olmasın
+    shadows: true,              // güneş gölgesi (binalar birbirine, drone yere)
   });
   viewer.scene.globe.depthTestAgainstTerrain = true;
   viewer.scene.skyAtmosphere.show = true;
+  viewer.clock.shouldAnimate = false;
+  viewer.clock.currentTime = golgeSaati();
+  viewer.shadowMap.softShadows = true;
+  viewer.shadowMap.darkness = 0.45;
+  viewer.shadowMap.maximumDistance = 1500;
   try { gorunum = localStorage.getItem("iha-harita-gorunum") || "google"; } catch (e) {}
   $("gorunum").value = gorunum;
   await gorunumKur(gorunum);
@@ -197,10 +223,27 @@ async function gorunumKur(ad) {
   try { localStorage.setItem("iha-harita-gorunum", ad); } catch (e) {}
   if (googleKatman) { viewer.scene.primitives.remove(googleKatman); googleKatman = null; }
   if (osmKatman) { viewer.scene.primitives.remove(osmKatman); osmKatman = null; }
+  const koyu = ad === "operasyon";
+  document.body.classList.toggle("operasyon", koyu);
+  viewer.scene.skyAtmosphere.show = !koyu;
+  viewer.scene.skyBox.show = !koyu;
+  viewer.scene.sun.show = !koyu;
+  viewer.scene.backgroundColor = Cesium.Color.fromCssColorString(koyu ? "#04070B" : "#000000");
+  viewer.scene.fog.enabled = true;
+  viewer.scene.fog.density = koyu ? 6.0e-4 : 2.0e-4;
+  viewer.shadows = !koyu;       // koyu görünümde gölge yok: zaten tek renk, gölge sadece kararmaya yol açar
   try {
-    if (ad === "google") {
+    if (ad === "google" || koyu) {
       viewer.scene.globe.show = false;
       googleKatman = await Cesium.createGooglePhotorealistic3DTileset();
+      if (koyu) {
+        googleKatman.customShader = new Cesium.CustomShader({
+          lightingModel: Cesium.LightingModel.UNLIT, fragmentShaderText: OPERASYON_GOLGELENDIRICI});
+      } else {
+        // Sadece gölge ALIR (drone'un gölgesi düşer). Kendi gölgesini de atarsa fotogerçekçi
+        // karolar kendi üstüne gölge düşürüp çizgili görünüyordu (gölge sivilcesi).
+        googleKatman.shadows = Cesium.ShadowMode.RECEIVE_ONLY;
+      }
       viewer.scene.primitives.add(googleKatman);
     } else {
       viewer.scene.globe.show = true;
@@ -211,7 +254,7 @@ async function gorunumKur(ad) {
     $("bant").hidden = true;
   } catch (e) {
     console.error(e);
-    if (ad === "google") {
+    if (ad === "google" || ad === "operasyon") {
       $("bant").textContent = "Gerçekçi 3B görüntü yüklenemedi, uydu görünümüne geçildi.";
       $("bant").hidden = false;
       $("gorunum").value = "uydu";
@@ -260,7 +303,8 @@ function droneYap(ad, renk, saydam) {
       position: new Cesium.CallbackProperty(() => durum.merkez ? parcaKonum(durum, yerel) : undefined, false),
       orientation: new Cesium.CallbackProperty(() => durum.merkez ? parcaYon(durum, aci) : undefined, false),
     });
-    if (tip === "kutu") e.box = {dimensions: new Cesium.Cartesian3(...boyut.map(x => x * OLCEK)), material: motor === "kol" ? koyu : gov};
+    if (tip === "kutu") e.box = {dimensions: new Cesium.Cartesian3(...boyut.map(x => x * OLCEK)), material: motor === "kol" ? koyu : gov,
+      shadows: saydam ? Cesium.ShadowMode.DISABLED : Cesium.ShadowMode.CAST_ONLY};
     else e.cylinder = {length: boyut[2] * OLCEK, topRadius: boyut[0] * OLCEK, bottomRadius: boyut[0] * OLCEK,
       material: new Cesium.ColorMaterialProperty(new Cesium.CallbackProperty(() => {
         const r = durum.motorRenk[motor]; return (r ? Cesium.Color.fromCssColorString(r) : gov).withAlpha(saydam ? 0.4 : 0.85);
@@ -413,7 +457,7 @@ async function zeminOlc(enlem, boylam) {
     const c = Cesium.Cartographic.fromDegrees(boylam, enlem);
     const haric = drone.gercek ? drone.gercek.parcalar.concat(drone.hayalet.parcalar) : [];
     let h;
-    if (gorunum === "google" && googleKatman) {
+    if ((gorunum === "google" || gorunum === "operasyon") && googleKatman) {
       const [s] = await viewer.scene.sampleHeightMostDetailed([c], haric);
       h = s.height;
     } else if (!viewer.terrainProvider) {
@@ -562,7 +606,7 @@ function kameraUygula() {
   if (kameraModu === "takip") {
     // kamera drone'a bağlanır; fareyle döndürme/yakınlaştırma korunur (her karede çerçeve drone'la kayar)
     viewer.camera.lookAtTransform(Cesium.Transforms.eastNorthUpToFixedFrame(d.merkez),
-      new Cesium.HeadingPitchRange(Cesium.Math.toRadians(20), Cesium.Math.toRadians(-30), 42));
+      new Cesium.HeadingPitchRange(Cesium.Math.toRadians(TAKIP_YON), Cesium.Math.toRadians(TAKIP_EGIM), TAKIP_UZAKLIK_M));
   } else if (kameraModu === "ust") {
     viewer.camera.flyToBoundingSphere(hedef, {offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-89), 160), duration: 1.2});
   }
