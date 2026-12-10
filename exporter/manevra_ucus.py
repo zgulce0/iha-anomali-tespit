@@ -24,7 +24,10 @@ Kullanim (proje kokunden; spoof_demo.py, optik_bak.py, optik_kalibrasyon.py KAPA
     venv/bin/python exporter/manevra_ucus.py <ad> normal
     venv/bin/python exporter/manevra_ucus.py <ad> ariza [filtre]
     sona istege bagli: ruzgar=HIZ[,YON[,ESINTI]]   (ornek: ruzgar=6  ya da  ruzgar=6,45,2)
-    sona istege bagli: yukseklik   (rotanin her turuna yukseklik manevralari eklenir, ~100 sn)
+    sona istege bagli: yukseklik   (rotanin her turuna yukseklik manevralari eklenir, ~120 sn; 1 m'ye kadar iner,
+                                    bu ucusta dusme esigi 5 m yerine 0,5 m)
+    sona istege bagli: gurultu     (kontrol ucusu: SITL'de GPS yukseklik ve mesafe sensoru gurultusu acilir;
+                                    ucus bitince sifirlanir)
 
     filtre  sadece etiketinde bu yazi gecen arizalar (ornek: motor1, 0.85, batt). Bos: varsayilan set.
     ruzgar  SITL ruzgari: HIZ m/s, YON derece (ruzgarin geldigi yon, varsayilan 45),
@@ -112,15 +115,21 @@ def tur():
 
 def yukseklik_rotasi():
     """Yükseklik üçgeni için (10 Aralık): farklı hızlarda tırmanma-alçalma ve farklı yüksekliklerde asılı kalma.
-    10 m'den başlar, 10 m'de biter (~100 sn). Hızlar ArduPilot'un varsayılan sınırları içinde: yukarı en çok
+    10 m'den başlar, 10 m'de biter (~120 sn). Hızlar ArduPilot'un varsayılan sınırları içinde: yukarı en çok
     2,5 m/s (WPNAV_SPEED_UP), aşağı en çok 1,5 m/s (WPNAV_SPEED_DN). Yükseklikler süre x hız ile planlandı;
-    gerçekte biraz farklı olabilir (analiz gerçek değerlere bakar). En alçak ~5 m, en yüksek ~30 m
-    (mesafe sensörü 50 m'ye kadar ölçer). NED: vz aşağı +."""
+    gerçekte biraz farklı olabilir (analiz gerçek değerlere bakar). En alçak ~1 m, en yüksek ~30 m
+    (mesafe sensörü 50 m'ye kadar ölçer). NED: vz aşağı +.
+    11 Aralık: en alçak nokta 5 m -> 1 m. 5 m'lik sürümde 7 uçuştan 5'i 4,97-4,99 m'yi görüp otomatik_ucus'un
+    5 m düşme eşiğine takıldı; bu rota ile main() bu uçuşta eşiği 0,5 m yapar (arıza verilmeyen uçuş).
+    3 m'nin altına 0,5 m/s ile yavaş inilir: hedefin altına kaçma payı küçük kalsın."""
     b, d = MASKE_BURUN_GIDIS, 0
     return [
-        ('yuk_alcalma_1ms', 5, 0, 0, 1.0, b, d, d),           # 10 -> 5 m
-        ('yuk_asili_5m', 8, 0, 0, 0, b, d, d),
-        ('yuk_tirmanma_1ms', 5, 0, 0, -1.0, b, d, d),         # 5 -> 10 m
+        ('yuk_alcalma_1ms', 7, 0, 0, 1.0, b, d, d),           # 10 -> 3 m
+        ('yuk_alcalma_0.5ms', 4, 0, 0, 0.5, b, d, d),         # 3 -> 1 m (yavaş)
+        ('yuk_asili_1m', 8, 0, 0, 0, b, d, d),
+        ('yuk_tirmanma_0.5ms', 4, 0, 0, -0.5, b, d, d),       # 1 -> 3 m
+        ('yuk_asili_3m', 6, 0, 0, 0, b, d, d),
+        ('yuk_tirmanma_1ms', 7, 0, 0, -1.0, b, d, d),         # 3 -> 10 m
         ('yuk_asili_10m', 6, 0, 0, 0, b, d, d),
         ('yuk_tirmanma_2ms', 5, 0, 0, -2.0, b, d, d),         # 10 -> 20 m
         ('yuk_asili_20m', 8, 0, 0, 0, b, d, d),
@@ -315,8 +324,38 @@ def parca_uc(parca, ariza=None):
             ariza.kontrol()
 
 
-def ucus(tip, plan, ruzgar=None):
+# Kontrol uçuşu (11 Aralık): SITL'de GPS yüksekliğine ve mesafe sensörüne gürültü. Amaç: bu gürültü drone'un
+# uçuşunu değiştiriyor mu? Değerler bilerek "gerçekçi"den büyük: büyük gürültüde bile uçuş değişmiyorsa
+# gerçekçi gürültüde de değişmez. SITL kaynak kodu (ArduPilot master, 11 Aralık):
+#   SIM_GPS1_NOISE   : GPS yüksekliğine NOISE x sin(t x 0,0005/ms) -> 12,6 sn periyotlu dalga (m)
+#   SIM_GPS1_DRFTALT : GPS yüksekliğine DRFTALT x sin(t x 0,02/sn) -> ~314 sn periyotlu dalga (m)
+#   SIM_SONAR_RND    : mesafeye SONAR_RND x rand_float(); rand_float -1..+1 düz dağılım (m)
+GURULTU = [('SIM_GPS1_NOISE', 1.0), ('SIM_GPS1_DRFTALT', 4.0), ('SIM_SONAR_RND', 0.3)]
+
+# Uçuşu yükseklik için hangi sensörlerin etkileyebileceğini gösteren ArduPilot ayarları (başta olaylara yazılır)
+YUKSEKLIK_AYARLARI = ['EK3_SRC1_POSZ', 'EK3_SRC1_VELZ', 'EK3_RNG_USE_HGT', 'EK3_OGN_HGT_MASK', 'SURFTRAK_MODE']
+
+
+def param_oku(ad, sn=3.0):
+    """Bir ArduPilot ayarını sorar; gelmezse None (o sürümde bu ayar yok olabilir)."""
+    ou.param_degerleri.pop(ad, None)
+    for _ in range(3):
+        ou.baglanti.mav.param_request_read_send(ou.baglanti.target_system, ou.baglanti.target_component,
+                                                ad.encode(), -1)
+        if ou.bekle_kosul(lambda: ad in ou.param_degerleri, sn):
+            return ou.param_degerleri[ad]
+    return None
+
+
+def ucus(tip, plan, ruzgar=None, gurultu=False):
     ou.param_ayarla('DISARM_DELAY', 60)
+    for a in YUKSEKLIK_AYARLARI:
+        v = param_oku(a)
+        ou.olay(f'AYAR {a} = ' + ('yok (cevap gelmedi)' if v is None else f'{v:g}'))
+    if gurultu:
+        for a, v in GURULTU:
+            ou.param_ayarla(a, v)
+        ou.olay('GURULTU acik: ' + ', '.join(f'{a} {v:g}' for a, v in GURULTU))
     if ruzgar is not None:                      # SITL rüzgârı: kalkıştan önce ayarlanır
         hiz, yon, esinti = ruzgar
         ou.param_ayarla('SIM_WIND_DIR', yon)
@@ -377,10 +416,14 @@ def main(argv=None):
     ad, tip = args[0], args[1]
     global YUKSEKLIK_ROTASI
     ruzgar = None
+    gurultu = False
     kalan = []
     for a in args[2:]:
         if a == 'yukseklik':
             YUKSEKLIK_ROTASI = True
+            continue
+        if a == 'gurultu':
+            gurultu = True
             continue
         if a.startswith('ruzgar='):
             try:
@@ -396,6 +439,14 @@ def main(argv=None):
     if ruzgar is not None:
         # Uçuş bitince (hata ya da Ctrl+C olsa bile) rüzgâr sıfırlansın: güvenli_son bu listeyi uygular
         ou.TEMIZLIK = ou.TEMIZLIK + [('SIM_WIND_SPD', 0.0), ('SIM_WIND_TURB', 0.0)]
+    if YUKSEKLIK_ROTASI:
+        if tip == 'ariza':
+            print('yukseklik rotasi sadece normal ucusta kullanilir (rota 1 m\'ye iner, dusme esigi 0,5 m olur)')
+            return 2
+        ou.DUSME_ESIGI = 0.5        # sadece bu uçuşta: rota 1 m'ye iner; arıza verilmiyor
+    if gurultu:
+        # Uçuş bitince (hata ya da Ctrl+C olsa bile) gürültü kapansın
+        ou.TEMIZLIK = ou.TEMIZLIK + [(a, 0.0) for a, _ in GURULTU]
     if tip == 'ariza':
         secili = [a for a in ou.ARIZALAR if (filtre in a[0] if filtre else a[0] in VARSAYILAN_ARIZALAR)]
         if not secili:
@@ -438,11 +489,12 @@ def main(argv=None):
         sure = ou.BASLANGIC_SN + len(plan) * (ou.ARIZA_SN + ou.TOPARLANMA_SN)
         print(f'Ariza ucusu: {len(plan)} ariza, yaklasik {sure / 60:.1f} dk (kalkis ve inis haric)')
     ou.olay(f'tip {tip}, tohum {tohum}, ruzgar {ruzgar or "yok"}, yukseklik rotasi {"var" if YUKSEKLIK_ROTASI else "yok"}, '
+            f'gurultu {"var" if gurultu else "yok"}, dusme esigi {ou.DUSME_ESIGI:g} m, '
             f'plan: ' + (' '.join(a[0] for a in plan) or '-'))
 
     cikis = 0
     try:
-        ucus(tip, plan, ruzgar)
+        ucus(tip, plan, ruzgar, gurultu)
     except ou.Dusme as e:
         ou.durum['etiket'] = 'dusme'
         ou.olay(f'DUSME ALGILANDI: {e}')
