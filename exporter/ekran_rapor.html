@@ -168,7 +168,7 @@ function cizelge(u, kw){
   let g = '<line x1="' + X0 + '" y1="62" x2="' + (X0 + W) + '" y2="62" stroke="#CBD5E0" stroke-width="3" stroke-linecap="round"/>';
   const son = SIRA.map(() => -1e9);
   u.alarmlar.forEach((a) => {
-    const bit = a.bit_sn === null ? u.sure_sn : a.bit_sn, xa = X(a.bas_sn), w = Math.max(X(bit) - xa, 6), gps = a.tip === "jamming" || a.tip === "spoofing" || a.tip === "gps_kamera";
+    const bit = a.bit_sn === null ? u.sure_sn : a.bit_sn, xa = X(a.bas_sn), w = Math.max(X(bit) - xa, 6), gps = a.tip === "jamming" || a.tip === "spoofing" || a.tip === "gps_kamera" || a.tip === "yukseklik" || a.tip === "sensor";
     const kisa = a.tip === "gps_bagli";
     g += '<rect x="' + xa.toFixed(1) + '" y="' + (gps ? 80 : kisa ? 56 : 50) + '" width="' + w.toFixed(1) + '" height="' + (gps ? 9 : kisa ? 12 : 24) + '" rx="4" fill="' + (gps || kisa ? "#C98A1B" : "#C8342A") + '"' + (kisa ? ' opacity="0.55"' : '') + '><title>' + esc(kisa ? "GPS olayına bağlı kısa sapma (arıza sayılmadı)" : "Alarm " + a.no + ": " + a.etiket) + '</title></rect>';
     if (gps) {
@@ -218,7 +218,7 @@ function skorGrafik(u, W0, H0){
   }
   u.alarmlar.forEach((a) => {
     const bit = a.bit_sn === null ? toplam : a.bit_sn, xa = X(a.bas_sn), w = Math.max(X(bit) - xa, 3);
-    g += '<rect x="' + xa.toFixed(1) + '" y="' + T + '" width="' + w.toFixed(1) + '" height="' + (H - T - B) + '" fill="' + ((a.tip === "jamming" || a.tip === "spoofing" || a.tip === "gps_kamera" || a.tip === "gps_bagli") ? "#C98A1B" : "#C8342A") + '" opacity="0.13"/>';
+    g += '<rect x="' + xa.toFixed(1) + '" y="' + T + '" width="' + w.toFixed(1) + '" height="' + (H - T - B) + '" fill="' + ((a.tip === "jamming" || a.tip === "spoofing" || a.tip === "gps_kamera" || a.tip === "yukseklik" || a.tip === "sensor" || a.tip === "gps_bagli") ? "#C98A1B" : "#C8342A") + '" opacity="0.13"/>';
     g += '<text x="' + (xa + w / 2).toFixed(1) + '" y="' + (T + 13) + '" text-anchor="middle" font-size="12" font-weight="700" fill="#C8342A">' + a.id + '</text>';
   });
   g += '<line x1="' + L + '" y1="' + Y(1).toFixed(1) + '" x2="' + (W - R) + '" y2="' + Y(1).toFixed(1) + '" stroke="#C8342A" stroke-width="1.5" stroke-dasharray="6 5"/>';
@@ -258,7 +258,7 @@ function imlecKur(gr){
 
 /* ---------- alarm kartları ---------- */
 function alarmKart(a, u){
-  const k = a.kanit || {}, gps = a.tip === "jamming" || a.tip === "spoofing" || a.tip === "gps_kamera", gpsBagli = a.tip === "gps_bagli", belirsiz = a.tip === "belirsiz" || gpsBagli;
+  const k = a.kanit || {}, gps = a.tip === "jamming" || a.tip === "spoofing" || a.tip === "gps_kamera" || a.tip === "yukseklik" || a.tip === "sensor", gpsBagli = a.tip === "gps_bagli", belirsiz = a.tip === "belirsiz" || gpsBagli;
   const bit = a.bit_sn === null ? u.sure_sn : a.bit_sn, sure = Math.round(bit - a.bas_sn);
   const k0 = saatSn(u.kalkis);
   let govde = "";
@@ -333,7 +333,7 @@ function yolHaritasi(u){
     let px = sx(p[0]), py = sy(p[1]);
     const ust = yer.filter((q) => Math.hypot(q[0] - px, q[1] - py) < 22).length;
     yer.push([px, py]);
-    const gpsA = a.tip === "spoofing" || a.tip === "jamming" || a.tip === "gps_kamera", renk = gpsA ? "#C98A1B" : "#C8342A";
+    const gpsA = a.tip === "spoofing" || a.tip === "jamming" || a.tip === "gps_kamera" || a.tip === "yukseklik" || a.tip === "sensor", renk = gpsA ? "#C98A1B" : "#C8342A";
     const ox = px + ust * 24, oy = py - 26;
     g += '<line x1="' + px.toFixed(1) + '" y1="' + py.toFixed(1) + '" x2="' + ox.toFixed(1) + '" y2="' + (oy + 11).toFixed(1) + '" stroke="' + renk + '" stroke-width="2"/>';
     g += '<circle cx="' + ox.toFixed(1) + '" cy="' + oy.toFixed(1) + '" r="11" fill="' + renk + '" stroke="#fff" stroke-width="2"><title>' + esc(a.no + ". " + a.baslik + " · " + a.bas) + '</title></circle>';
@@ -380,7 +380,7 @@ function ciz(g){
   u.asil.forEach((a, i) => { a.no = i + 1; a.kisalar = []; });
   const sahipsiz = [];
   u.alarmlar.filter((a) => a.tip === "gps_bagli").forEach((x) => {
-    const sahip = u.asil.find((a) => (a.tip === "spoofing" || a.tip === "jamming" || a.tip === "gps_kamera") && x.bas_sn >= a.bas_sn - 2.5 &&
+    const sahip = u.asil.find((a) => (a.tip === "spoofing" || a.tip === "jamming" || a.tip === "gps_kamera" || a.tip === "yukseklik" || a.tip === "sensor") && x.bas_sn >= a.bas_sn - 2.5 &&
       x.bas_sn <= (a.bit_sn === null ? u.sure_sn : a.bit_sn) + 5.5);
     if (sahip) sahip.kisalar.push(x); else sahipsiz.push(x);
   });
@@ -400,7 +400,7 @@ function ciz(g){
     sayiKutu("EN YÜKSEK SKOR", enSkor ? sayi(enSkor, 2) + "×" : "—", "alarm sınırı 1,0×") + sayiKutu("EN YÜKSEK İRTİFA", sayi(u.irtifa_max, 1) + " m") +
     sayiKutu("BATARYA", batarya, "başta → sonda") + sayiKutu("MODEL İZLEDİ", "%" + kapsam, "uçuşun bu kadarında karar verebildi") + '</div></section>' +
     '<section class="kagit"><h2>UÇUŞ YOLU (KUŞBAKIŞI)</h2><div class="kaydir" id="yolAlan"></div><p class="dipnot" id="yolNot"></p></section>' +
-    '<section class="kagit"><h2>UÇUŞ ZAMAN ÇİZELGESİ</h2><div class="kaydir" id="zcAlan"></div><p class="dipnot">Kırmızı bloklar model alarmları, turuncu şerit GPS alarmlarıdır (jamming, spoofing ya da GPS–kamera uyuşmazlığı). Turuncu kısa bloklar GPS olayına bağlı kısa sapmalardır (arıza sayılmaz). Numaralar alarm kartlarıyla aynıdır.</p></section>' +
+    '<section class="kagit"><h2>UÇUŞ ZAMAN ÇİZELGESİ</h2><div class="kaydir" id="zcAlan"></div><p class="dipnot">Kırmızı bloklar model alarmları, turuncu şerit GPS ve sensör alarmlarıdır (jamming, spoofing, GPS–kamera uyuşmazlığı ya da yükseklik üçgeni). Turuncu kısa bloklar GPS olayına bağlı kısa sapmalardır (arıza sayılmaz). Numaralar alarm kartlarıyla aynıdır.</p></section>' +
     '<section class="kagit gr-kart"><h2>MODEL SKORU ZAMAN İÇİNDE</h2><div class="kaydir" id="grafikAlan"></div><p class="dipnot">Skor = Mahalanobis mesafesi ÷ modelin eşiği (logaritmik eksen). 1\'in üstü alarmdır. Çizgideki boşluklar modelin karar vermediği anlardır (yerde, kalkışta, mod geçişlerinde; irtifa en az ' + sayi(u.min_irtifa, 0) + ' m ve 5 sn sabit uçuş gerekir).</p></section></div>' +
     '<div class="sutun sag"><section class="kagit alarmlar"><h2>ALARMLAR (' + u.asil.length + ')</h2>' + (kartlar.length ? '<div class="alarm-liste">' + kartlar.map((a) => alarmKart(a, u)).join("") + '</div>' : '<p class="alt">Bu uçuşta alarm kaydı yok.</p>') + '</section>' +
     '<section class="kagit yontem"><h2>YÖNTEM VE SINIRLAR</h2><ul>' +

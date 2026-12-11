@@ -67,3 +67,33 @@ groups:
         annotations:
           summary: "GPS ile kamera uyuşmuyor, kaynak belli değil ({{ $labels.drone_id }})"
           description: "İvmeölçer hangisinin yanlış olduğunu ayırt edemedi. GPS ve kamera çelişiyor; ikisine de tek başına güvenme."
+
+      # Yükseklik üçgeni: GPS yüksekliği - barometre - mesafe sensörü (exporter/yukseklik_tespit.py). Sadece OPTIK=1.
+      # Sadece KIRMIZI (seviye 3) Telegram'a gider: sensör adı var VE 1/5/20 sn'lik değişim kontrollerinden biri aşmış.
+      # Sarı (seviye 2: kaynak belli değil, ya da fark yavaş oluşmuş / sadece mutlak seviye) ve bilgi (1) gitmez.
+      # Bir alarm sarıdan kırmızıya yükselirse kural o an başlar; alarm kırmızıdan sarıya inmez (tek bildirim).
+      # Karar zaten 0,3 sn sürünce açılıyor ve ani sıçramada tutuluyor; for: 5s kısa dalgalanmaları süzer.
+      - alert: YukseklikGPSSupheli
+        expr: drone_alt_check_suspect{karar="gps"} == 1 and on(drone_id) drone_alt_check_level == 3
+        for: 5s
+        labels:
+          severity: critical
+        annotations:
+          summary: "GPS yüksekliği şüpheli ({{ $labels.drone_id }})"
+          description: "GPS yüksekliği barometre ve mesafe sensöründen ayrıştı; barometre ile mesafe sensörü birbiriyle uyuşuyor."
+      - alert: YukseklikBarometreSupheli
+        expr: drone_alt_check_suspect{karar="baro"} == 1 and on(drone_id) drone_alt_check_level == 3
+        for: 5s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Barometre şüpheli ({{ $labels.drone_id }})"
+          description: "Barometre yüksekliği GPS ve mesafe sensöründen ayrıştı; GPS ile mesafe sensörü birbiriyle uyuşuyor. ArduPilot yüksekliği barometreden alır."
+      - alert: YukseklikMesafeSupheli
+        expr: drone_alt_check_suspect{karar="mesafe"} == 1 and on(drone_id) drone_alt_check_level == 3
+        for: 5s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Mesafe sensörü şüpheli ({{ $labels.drone_id }})"
+          description: "Mesafe sensörü GPS yüksekliği ve barometreden ayrıştı; GPS ile barometre birbiriyle uyuşuyor."

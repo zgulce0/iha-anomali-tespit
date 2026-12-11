@@ -94,6 +94,7 @@ class HaritaDurumu:
         self.son_guvenilir = None
         self.durum = {}
         self.kamera = None       # GPS-kamera-ivmeölçer kontrolünün son durumu (/ops için), kamera_isle()
+        self.yukseklik_kaynak = None   # yükseklik üçgeninin son durumu (/ops için): exporter {'veri': ...} sözlüğünü bağlar
         self._hizlar = deque(maxlen=HIZ_ORT_N)   # son kamera ve GPS hızları (ekranda gösterim ortalaması için)
         self._onceki = {'spoof': False, 'jam': False, 'model': False, 'armed': 0}
         self.simdi = time.monotonic
@@ -324,6 +325,7 @@ class HaritaDurumu:
                 'olaylar': [{k: v for k, v in x.items() if k != '_an'} for x in self.olaylar],
                 'son_guvenilir': self.son_guvenilir,
                 'ev': self.ev, 'durum': self.durum, 'kamera': self.kamera,
+                'yukseklik': (self.yukseklik_kaynak or {}).get('veri'),
                 'simulasyon': self.gercek is not None,
             }
         return json.dumps(veri, ensure_ascii=False).encode('utf-8')

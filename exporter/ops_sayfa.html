@@ -140,7 +140,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--yazi);font:13px/
 </div>
 
 <aside class="pn" id="sol">
-  <div class="bh"><span>SENSÖR UYUMU</span><em id="u-durum">—</em></div>
+  <div class="bh"><span>SENSÖR UYUMU · YATAY</span><em id="u-durum">—</em></div>
   <div style="display:flex;justify-content:center;padding:4px 0 0">
   <svg viewBox="0 0 312 214" width="312" height="214" role="img" aria-label="Üç sensörün ikişer ikişer karşılaştırması">
    <defs><filter id="pg" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter></defs>
@@ -157,6 +157,25 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--yazi);font:13px/
    <text x="156" y="146" text-anchor="middle" font-size="10" fill="#8ea3b6" letter-spacing=".08em">KARAR</text>
    <text id="karar" x="156" y="162" text-anchor="middle" font-size="13" font-weight="700" fill="#8ea3b6">—</text>
   </svg></div>
+  <div class="bh"><span>SENSÖR UYUMU · DİKEY</span><em id="y-durum">—</em></div>
+  <div style="display:flex;justify-content:center;padding:2px 0 0">
+  <svg viewBox="0 0 312 180" width="312" height="180" role="img" aria-label="GPS yüksekliği, barometre ve mesafe sensörünün ikişer ikişer karşılaştırması">
+   <path id="yk-gb" d="M156,26L44,142" stroke="#4a5b6b" stroke-width="2"/>
+   <path id="yk-gm" d="M156,26L268,142" stroke="#4a5b6b" stroke-width="2"/>
+   <path id="yk-bm" d="M44,142L268,142" stroke="#4a5b6b" stroke-width="2"/>
+   <g id="ye-gb"><rect x="18" y="66" width="108" height="34" rx="5" fill="#0a141d" stroke="#4a5b6b"/><text x="72" y="80" text-anchor="middle" class="mono" font-size="11" fill="#dbe7f1">—</text><text x="72" y="94" text-anchor="middle" font-size="9.5" fill="#8ea3b6">GPS–baro</text></g>
+   <g id="ye-gm"><rect x="186" y="66" width="108" height="34" rx="5" fill="#0a141d" stroke="#4a5b6b"/><text x="240" y="80" text-anchor="middle" class="mono" font-size="11" fill="#dbe7f1">—</text><text x="240" y="94" text-anchor="middle" font-size="9.5" fill="#8ea3b6">GPS–mesafe</text></g>
+   <g id="ye-bm"><rect x="102" y="146" width="108" height="34" rx="5" fill="#0a141d" stroke="#4a5b6b"/><text x="156" y="160" text-anchor="middle" class="mono" font-size="11" fill="#dbe7f1">—</text><text x="156" y="174" text-anchor="middle" font-size="9.5" fill="#8ea3b6">baro–mesafe</text></g>
+   <circle id="yn-gps-p" cx="156" cy="26" r="20" fill="#ff5c4d" opacity="0" filter="url(#pg)"/>
+   <circle id="yn-baro-p" cx="44" cy="142" r="20" fill="#ff5c4d" opacity="0" filter="url(#pg)"/>
+   <circle id="yn-mesafe-p" cx="268" cy="142" r="20" fill="#ff5c4d" opacity="0" filter="url(#pg)"/>
+   <g id="yn-gps"><circle cx="156" cy="26" r="17" fill="#0a141d" stroke="#4a5b6b" stroke-width="2"/><text x="156" y="30" text-anchor="middle" font-size="10.5" font-weight="700" fill="#dbe7f1">GPS</text></g>
+   <g id="yn-baro"><circle cx="44" cy="142" r="17" fill="#0a141d" stroke="#4a5b6b" stroke-width="2"/><text x="44" y="146" text-anchor="middle" font-size="9" font-weight="700" fill="#dbe7f1">BARO</text></g>
+   <g id="yn-mesafe"><circle cx="268" cy="142" r="17" fill="#0a141d" stroke="#4a5b6b" stroke-width="2"/><text x="268" y="146" text-anchor="middle" font-size="9" font-weight="700" fill="#dbe7f1">MES</text></g>
+   <text x="156" y="110" text-anchor="middle" font-size="10" fill="#8ea3b6" letter-spacing=".08em">KARAR</text>
+   <text id="y-karar" x="156" y="126" text-anchor="middle" font-size="13" font-weight="700" fill="#8ea3b6">—</text>
+  </svg></div>
+  <div class="not" id="y-not">Yükseklik üçgeni mesafe sensörü olan sistemde (OPTIK=1) çalışır.</div>
   <div class="bh"><span>GPS–KAMERA HIZ FARKI</span><em>m/s · çizgi = eşik</em></div>
   <div id="pencereler"></div>
   <div class="not" id="p-not">Kamera kontrolü kapalıyken pencereler boş kalır.</div>
@@ -240,6 +259,10 @@ const $ = id => document.getElementById(id);
 const M_DERECE = 111320;
 const PENCERE = [['20', '2 sn'], ['100', '10 sn'], ['300', '30 sn'], ['600', '60 sn']];
 const KARAR_AD = { gps: 'GPS ŞÜPHELİ', kamera: 'KAMERA ŞÜPHELİ', belirsiz: 'KAYNAK BELLİ DEĞİL' };
+const YK_AD = { gps: 'GPS YÜKSEKLİĞİ ŞÜPHELİ', baro: 'BAROMETRE ŞÜPHELİ', mesafe: 'MESAFE SENSÖRÜ ŞÜPHELİ', belli_degil: 'KAYNAK BELLİ DEĞİL', mesafe_gecersiz: 'MESAFE ÖLÇEMİYOR' };
+const YK_KENAR = { gb: 'GPS–barometre', gm: 'GPS–mesafe', bm: 'barometre–mesafe' };
+const YK_SARI_AD = { gps: 'GPS YÜKSEKLİĞİ YAVAŞ AYRIŞTI', baro: 'BAROMETRE YAVAŞ AYRIŞTI', mesafe: 'MESAFE YAVAŞ AYRIŞTI' };
+const YK_OLAY = { gps: 'GPS yüksekliği şüpheli', baro: 'barometre şüpheli', mesafe: 'mesafe sensörü şüpheli', belli_degil: 'kaynak belli değil', mesafe_gecersiz: 'mesafe sensörü ölçemiyor' };
 const KARAR_KUCUK = { gps: 'GPS şüpheli', kamera: 'kamera şüpheli', belirsiz: 'kaynak belli değil' };
 const R = { kir: '#ff5c4d', yes: '#3fd6a0', amb: '#ffb84d', gri: '#4a5b6b', cyan: '#5ac8fa', yazi: '#dbe7f1' };
 const virgul = (v, n = 2) => v == null || isNaN(v) ? '—' : (Math.abs(v) < 0.5 * 10 ** -n ? 0 : v).toFixed(n).replace('.', ',');
@@ -522,10 +545,13 @@ function hIsle() {
   const K = H.kamera || {}, HD = H.durum || {};
   const gkAsan = !!(K.fark && PENCERE.some(([n]) => K.fark[n] != null && K.fark[n] > K.esik[n]));
   tampon.push({ t: performance.now(), izl: !!K.izleniyor, gk: !!K.alarm || gkAsan, gi: !!K.gi_bayrak, ki: !!K.ki_bayrak,
-                kal: !!HD.spoof, jam: !!HD.jam, mod: !!HD.model, f2: K.fark ? K.fark['20'] : null });
+                kal: !!HD.spoof, jam: !!HD.jam, mod: !!HD.model, f2: K.fark ? K.fark['20'] : null,
+                yh: !!(H.yukseklik && H.yukseklik.hazir),
+                yuk: H.yukseklik && H.yukseklik.alarm ? (H.yukseklik.alarm.seviye === 'kirmizi' ? 'kir' : H.yukseklik.alarm.seviye === 'sari' ? 'sari' : 'bilgi') : null });
   while (tampon.length && performance.now() - tampon[0].t > 61000) tampon.shift();
   kanitIsle(K, HD);
   solPanel(K);
+  dikeyPanel(H.yukseklik);
   sagH(K);
 }
 
@@ -591,13 +617,24 @@ function kanitIsle(K, HD) {
   if (!K.alarm && o.alarm) olay(R.yes, 'GPS–kamera alarmı bitti', 'fark 3 sn boyunca eşiğin altında kaldı');
   if (!K.alarm && !K.fark) o.pen = {};
   if (!K.alarm && o.alarm) o.pen = {};          // yeni alarmda pencereler yeniden yazilabilir
+  const Y = H.yukseklik || {}, YA = Y.alarm || null;
+  if (o.yh !== undefined && !!Y.hazir !== o.yh) olay(Y.hazir ? R.cyan : R.gri, Y.hazir ? 'Yükseklik üçgeni başladı' : 'Yükseklik üçgeni durdu', Y.hazir ? 'GPS, barometre ve mesafe sensörü karşılaştırılıyor' : (Y.sebep || ''));
+  if (Y.hazir && Y.asti) for (const e of ['gb', 'gm', 'bm']) {
+    // bir alarm boyunca her kenar için sadece ilk aşma yazılır
+    if (Y.asti[e] && !(o.yka || {})[e]) olay(R.kir, `${YK_KENAR[e]} kenarı eşiği aştı`, `fark ${virgul(Y.kenarlar[e] ?? 0)} m · en zor kontrol eşiğin ${virgul(Y.oranlar[e] ?? 0)} katı`);
+    if (Y.asti[e]) (o.yka = o.yka || {})[e] = true;
+  }
+  if (YA && (YA.karar !== o.yk || YA.seviye !== o.ys)) olay(YA.seviye === 'kirmizi' ? R.kir : YA.seviye === 'sari' ? R.amb : R.gri, (YA.seviye === 'kirmizi' && o.ys === 'sari' && YA.karar === o.yk) ? 'Yükseklik üçgeni: sarıdan kırmızıya yükseldi'
+                                    : `Yükseklik üçgeni: ${YA.seviye === 'sari' && YK_SARI_AD[YA.karar] ? YK_SARI_AD[YA.karar].toLocaleLowerCase('tr-TR').replace('gps', 'GPS') : YK_OLAY[YA.karar]}`,
+                                    YA.seviye === 'kirmizi' ? 'Telegram alarmı gider' : YA.seviye === 'sari' ? 'sarı uyarı; Telegram\'a gitmez' : 'bilgi; Telegram\'a gitmez');
+  if (!YA && o.yk) { olay(R.yes, 'Yükseklik üçgeni alarmı bitti', 'üç sensör 3 sn boyunca uyuştu'); o.yka = {}; }
   if (HD.spoof && !o.kal) olay(R.kir, 'Kalman: GPS tutarsız', 'GPS spoofing şüphesi');
   if (!HD.spoof && o.kal) olay(R.yes, 'Kalman alarmı kapandı', '');
   if (H.son_guvenilir && !o.sg) olay(R.yes, 'Son güvenilir konum işaretlendi', 'alarmdan 2 sn önceki GPS konumu');
   if (HD.jam && !o.jam) olay('#c48bff', 'Jamming şüphesi', `uydu ${H.uydu ?? '—'}`);
   if (HD.model && !o.mod) olay('#ff4fd8', 'Arıza modeli alarmı', HD.baslik || '');
   onceki = { ...o, izl: K.izleniyor, gi: K.gi_bayrak, ki: K.ki_bayrak, karar: K.alarm ? K.karar : null, alarm: K.alarm, alarm_sn: K.alarm_sn,
-             kal: HD.spoof, jam: HD.jam, mod: HD.model, sg: !!H.son_guvenilir };
+             kal: HD.spoof, jam: HD.jam, mod: HD.model, sg: !!H.son_guvenilir, yh: !!Y.hazir, yk: YA ? YA.karar : null, ys: YA ? YA.seviye : null };
 }
 function enBuyuk(d, esik) { let en = ['20', null], oran = -1; for (const n in d) if (d[n] != null && d[n] / esik[n] > oran) { oran = d[n] / esik[n]; en = [n, d[n]]; } return en; }
 
@@ -612,6 +649,44 @@ function kenarYaz(id, metin, renk) {
   e.querySelector('text').setAttribute('fill', renk === R.kir ? '#ffb3aa' : renk === R.yes ? '#9ff0cf' : R.yazi);
 }
 function dugum(id, renk) { const c = $('n-' + id).querySelector('circle'); c.setAttribute('stroke', renk); }
+function ykKenar(e, metin, alt, renk) {
+  const k = $('yk-' + e), g = $('ye-' + e), t = g.querySelectorAll('text');
+  k.setAttribute('stroke', renk); g.querySelector('rect').setAttribute('stroke', renk);
+  g.querySelector('rect').setAttribute('fill', renk === R.kir ? '#1d0b0e' : renk === R.yes ? '#081a14' : renk === R.amb ? '#1d150a' : '#0a141d');
+  t[0].textContent = metin; t[0].setAttribute('fill', renk === R.kir ? '#ffb3aa' : renk === R.yes ? '#9ff0cf' : renk === R.amb ? '#ffe0b0' : R.yazi);
+  t[1].textContent = alt;
+}
+function dikeyPanel(Y) {
+  const ad = { gb: 'GPS–baro', gm: 'GPS–mesafe', bm: 'baro–mesafe' };
+  if (!Y || !Y.hazir) {
+    $('y-durum').textContent = 'kapalı';
+    for (const e of ['gb', 'gm', 'bm']) ykKenar(e, '—', ad[e], R.gri);
+    for (const n of ['gps', 'baro', 'mesafe']) { $('yn-' + n).querySelector('circle').setAttribute('stroke', R.gri); $('yn-' + n + '-p').setAttribute('opacity', 0); }
+    $('y-karar').textContent = 'İZLENMİYOR'; $('y-karar').setAttribute('fill', '#8ea3b6');
+    $('y-not').textContent = Y && Y.sebep ? `Kontrol kapalı: ${Y.sebep}.` : 'Yükseklik üçgeninden veri gelmiyor (OPTIK=1 ile başlatılmalı).';
+    return;
+  }
+  const A = Y.alarm, k = A ? A.karar : null, sup = A && A.seviye === 'kirmizi' ? k : null;
+  const sariSensor = A && A.seviye === 'sari' && YK_SARI_AD[k] ? k : null;   // sensör adı var, fark yavaş oluşmuş
+  $('y-durum').textContent = A ? ({ kirmizi: 'ALARM', sari: 'UYARI', bilgi: 'BİLGİ' }[A.seviye]) : 'izleniyor';
+  for (const e of ['gb', 'gm', 'bm']) {
+    const o = Y.oranlar[e], f = Y.kenarlar[e];
+    const asti = (Y.asti && Y.asti[e]) || (A && A.kenarlar_asti.includes(e) && A.seviye !== 'bilgi');
+    const renk = o == null ? R.gri : asti ? (A && A.seviye === 'sari' ? R.amb : R.kir) : R.yes;
+    ykKenar(e, o == null ? (e === 'gb' ? 'doluyor' : 'mesafe yok') : `%${Math.round(o * 100)} eşik`, f == null ? ad[e] : `${ad[e]} ${virgul(f)} m`, renk);
+  }
+  for (const n of ['gps', 'baro', 'mesafe']) {
+    const renk = sup ? (n === sup ? R.kir : R.yes) : sariSensor ? (n === sariSensor ? R.amb : R.yes)
+               : A ? (A.seviye === 'bilgi' ? (n === 'mesafe' ? R.amb : R.yes) : R.amb) : R.yes;
+    $('yn-' + n).querySelector('circle').setAttribute('stroke', renk);
+    $('yn-' + n + '-p').setAttribute('opacity', sup === n ? 0.45 : 0);
+  }
+  $('y-karar').textContent = A ? (sariSensor ? YK_SARI_AD[k] : YK_AD[k]) : 'UYUMLU';
+  $('y-karar').setAttribute('fill', A ? (A.seviye === 'kirmizi' ? '#ffb3aa' : '#ffe0b0') : '#9ff0cf');
+  const os = Object.entries(Y.oranlar).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1]);
+  $('y-not').textContent = A && Y.aciklama ? Y.aciklama.cumle
+    : os.length ? `Üç kenar da eşiğin altında. En yakını ${YK_KENAR[os[0][0]]}: eşiğin %${Math.round(os[0][1] * 100)}'i.` : 'Pencereler doluyor.';
+}
 function solPanel(K) {
   const izl = !!K.izleniyor;
   $('u-durum').textContent = izl ? (K.alarm ? 'ALARM' : 'izleniyor') : 'kapalı';
@@ -752,22 +827,24 @@ function grafikCiz() {
   p.push(`<text x="28" y="${Hh - 2}" font-size="9" fill="#5d7286" class="mono">−60 sn</text><text x="${W - 6}" y="${Hh - 2}" text-anchor="end" font-size="9" fill="#5d7286" class="mono">şimdi</text>`);
   $('grafik').innerHTML = p.join('');
 }
-const ziz = [['GPS–KAMERA', 'gk', true], ['GPS–İVMEÖLÇER', 'gi', true], ['KAMERA–İVME', 'ki', true], ['KALMAN', 'kal', false], ['JAMMING', 'jam', false], ['ARIZA MODELİ', 'mod', false]];
+// [ad, alan, izlenme alanı]: izlenmiyorsa gri
+const ziz = [['GPS–KAMERA', 'gk', 'izl'], ['GPS–İVMEÖLÇER', 'gi', 'izl'], ['KAMERA–İVME', 'ki', 'izl'], ['YÜKSEKLİK ÜÇGENİ', 'yuk', 'yh'],
+             ['KALMAN', 'kal', null], ['JAMMING', 'jam', null], ['ARIZA MODELİ', 'mod', null]];
 function zamanCiz() {
   const c = $('zaman'), dpr = (window.devicePixelRatio || 1) * OLCEK, w = c.clientWidth, h = c.clientHeight;
   if (c.width !== w * dpr) { c.width = w * dpr; c.height = h * dpr; }
   const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
   const x0 = 120, x1 = w - 16, s = performance.now(), X = t => x0 + (1 - (s - t) / 60000) * (x1 - x0);
   g.font = '9.5px Inter, Segoe UI, sans-serif'; g.textAlign = 'right'; g.textBaseline = 'middle';
-  ziz.forEach(([ad, k, kam], i) => {
-    const y = 4 + i * 12.5;
-    g.fillStyle = '#8ea3b6'; g.fillText(ad, x0 - 8, y + 4);
-    g.fillStyle = '#0d2230'; g.fillRect(x0, y, x1 - x0, 8);
+  ziz.forEach(([ad, k, izl], i) => {
+    const y = 3 + i * 10.6;
+    g.fillStyle = '#8ea3b6'; g.fillText(ad, x0 - 8, y + 3.5);
+    g.fillStyle = '#0d2230'; g.fillRect(x0, y, x1 - x0, 7);
     for (let j = 0; j < tampon.length; j++) {
       const o = tampon[j], a = Math.max(x0, X(o.t)), b = j + 1 < tampon.length ? X(tampon[j + 1].t) : x1;
       if (b <= x0) continue;
-      g.fillStyle = (kam && !o.izl) ? '#2a3744' : o[k] ? R.kir : 'rgba(63,214,160,.28)';
-      g.fillRect(a, y, Math.max(1, b - a + 0.5), 8);
+      g.fillStyle = (izl && !o[izl]) ? '#2a3744' : o[k] === 'sari' ? R.amb : o[k] === 'bilgi' ? '#8ea3b6' : o[k] ? R.kir : 'rgba(63,214,160,.28)';
+      g.fillRect(a, y, Math.max(1, b - a + 0.5), 7);
     }
   });
   g.textAlign = 'center'; g.fillStyle = '#5d7286'; g.font = '9px JetBrains Mono, Consolas, monospace';

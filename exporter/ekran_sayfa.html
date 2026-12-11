@@ -676,6 +676,8 @@ function caprazCiz(d){
   } else if (d.durum === "jamming"){
     metin = (d.jamming && d.jamming.tur === "spoofing")
       ? "GPS spoofing tespiti ayrı çalışır (kendi Kalman filtremiz); model skoru bu alarmı değerlendirmez."
+      : (d.jamming && (d.jamming.tur === "yukseklik" || d.jamming.tur === "sensor"))
+      ? "Yükseklik üçgeni: GPS yüksekliği, barometre ve mesafe sensörü karşılaştırılır; ikisi uyuşup biri ayrışırsa o şüpheli sayılır."
       : (d.jamming && d.jamming.tur === "gps_kamera")
       ? "GPS hızı kamera hızıyla karşılaştırılır; hangisinin yanlış olduğunu ivmeölçer söyler. Emin olamazsa \"belli değil\" der."
       : "GPS jamming kuralı ayrı çalışır; model skoru bu alarmı değerlendirmez.";
@@ -703,7 +705,7 @@ function zamanCiz(d){
   const sonX = SIRA_Y.map(() => -1e9);
   (u.segmentler || []).forEach((s) => {
     const bitis = s.bit_sn === null ? u.sure_sn : s.bit_sn;
-    const xa = X(s.bas_sn), xb = X(bitis), w = Math.max(xb - xa, 6), gps = s.tip === "jamming" || s.tip === "spoofing" || s.tip === "gps_kamera";
+    const xa = X(s.bas_sn), xb = X(bitis), w = Math.max(xb - xa, 6), gps = s.tip === "jamming" || s.tip === "spoofing" || s.tip === "gps_kamera" || s.tip === "yukseklik" || s.tip === "sensor";
     const sure = Math.round(bitis - s.bas_sn);
     const txt = s.etiket + " · " + (s.devam ? "devam ediyor" : sure + " sn");
     g += '<rect class="blok' + (gps ? " gps" : s.tip === "gps_bagli" ? " dikkat" : "") + '" x="' + xa.toFixed(1) + '" y="' + (gps ? 94 : 64) + '" width="' + w.toFixed(1) + '" height="' + (gps ? 10 : 24) + '" rx="' + (gps ? 3 : 5) + '"><title>' + esc(txt) + '</title></rect>';
@@ -766,7 +768,7 @@ function kahramanCiz(d){
     }
     if (d.jamming) ek = "Ayrıca: " + d.jamming.baslik + ". " + d.jamming.kisa + ".";
   } else if (k === "jamming"){
-    etiket = "ALARM · GPS";
+    etiket = d.jamming && d.jamming.tur === "sensor" ? "ALARM · SENSÖR" : "ALARM · GPS";
     if (d.jamming && d.jamming.cipler) cipler = d.jamming.cipler.map((c, i) => chipHtml(c[0], c[1], i === 0 ? "k" : "")).join("");
     else cipler = chipHtml("UYDU", d.uydu === null || d.uydu === undefined ? "—" : String(d.uydu), "k") + chipHtml("FİX TİPİ", d.fix === null || d.fix === undefined ? "—" : String(d.fix), "k") + chipHtml("GEREKEN", "≥ 6 uydu · fix ≥ 3");
     if (d.dikkat){ ek = "Ayrıca: " + d.dikkat.kisa + " (GPS olayına bağlı, 5 sn'den uzun sürerse arıza alarmı olur)."; ekDikkat = true; }
@@ -798,8 +800,8 @@ function kahramanCiz(d){
   // öneri
   let oEt = "NOT", oAna = "", oAlt = "", kul = null, raporKartta = false;
   const o = d.oneri;
-  if (k === "alarm" || k === "jamming"){ oEt = "ÖNERİ (BASİT KURAL)"; oAna = o ? o.metin : ""; oAlt = o ? o.alt : ""; if (o && o.kullanim_yuzde !== undefined) kul = o.kullanim_yuzde; }
-  else if (k === "normal" || k === "dikkat"){ oEt = "ÖNERİ"; oAna = o ? o.metin : "Bir şey yapmana gerek yok."; oAlt = o ? o.alt : ""; }
+  if (k === "alarm" || k === "jamming"){ oEt = (o && o.et) || "ÖNERİ (BASİT KURAL)"; oAna = o ? o.metin : ""; oAlt = o ? o.alt : ""; if (o && o.kullanim_yuzde !== undefined) kul = o.kullanim_yuzde; }
+  else if (k === "normal" || k === "dikkat"){ oEt = (o && o.et) || "ÖNERİ"; oAna = o ? o.metin : "Bir şey yapmana gerek yok."; oAlt = o ? o.alt : ""; }
   else if (k === "izlenemiyor"){
     if (u && !u.devam && d.sebep === "motorlar kapali"){
       oEt = "UÇUŞ BİTTİ"; oAna = "Olay raporu hazır."; oAlt = u.alarm_adet ? u.alarm_adet + " alarm, toplam " + sureYaz(u.alarm_toplam_sn) + "." : "Bu uçuşta alarm olmadı."; raporKartta = true;
@@ -989,7 +991,7 @@ function ciz(d){
   metinYaz($("drone"), d.drone_id || "");
   metinYaz($("canli"), d.baglanti ? "CANLI · " + (d.saat || "—") : "Bağlantı yok · son " + (d.saat || "—"));
   $("nokta").className = "nokta" + (d.baglanti ? "" : " kapali");
-  document.title = (BASLIK_ONEKI[d.durum] || "") + "İHA İzleme";
+  document.title = (d.durum === "jamming" && d.jamming && d.jamming.tur === "sensor" ? "SENSÖR ALARMI · " : (BASLIK_ONEKI[d.durum] || "")) + "İHA İzleme";
   kahramanCiz(d); panelCiz(d); grafikCiz(d); zamanCiz(d); olayCiz(d); sesKontrol(d);
 }
 async function yenile(){

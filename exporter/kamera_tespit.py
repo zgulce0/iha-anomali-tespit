@@ -280,7 +280,7 @@ def kamera_aciklama(d):
 KARAR_KISA = {'gps': 'GPS şüpheli', 'kamera': 'kamera şüpheli', 'belirsiz': 'kaynak belli değil'}
 
 
-def gps_birlesik(kalman, kalman_kalan, kayik_m, kamera_d, bolum):
+def gps_birlesik(kalman, kalman_kalan, kayik_m, kamera_d, bolum, yuk=None, yuk_ozet=None):
     """Ekrandaki tek GPS alarmı: Kalman (spoof_tespit) ve GPS-kamera kontrolü aynı şeridi paylaşır.
     Sadece GÖSTERİM: iki kontrolün hesabı ve kararı değişmez; Telegram kuralları ayrı ayrı çalışır.
 
@@ -288,8 +288,10 @@ def gps_birlesik(kalman, kalman_kalan, kayik_m, kamera_d, bolum):
     kalman_kalan: Kalman alarmının yeni belirti olmazsa kapanmasına kalan sn, ya da None
     kayik_m     : Kalman'ın sarı uyarısı (geri alınmamış GPS kayması, m) ya da None
     kamera_d    : KameraIzleyici.durum
-    bolum       : {'bas': sn, 'kal': bool, 'kam': bool} bu GPS alarmı boyunca hangi kontrollerin açıldığı
-                  (exporter tutar); süre ilk açılandan sayılır.
+    bolum       : {'bas': sn, 'kal': bool, 'kam': bool, 'yuk': bool} bu GPS alarmı boyunca hangi kontrollerin
+                  açıldığı (exporter tutar); süre ilk açılandan sayılır.
+    yuk         : yükseklik üçgeni "GPS yüksekliği şüpheli" diyorsa yukseklik_tespit.yukseklik_aciklama(), yoksa None
+    yuk_ozet    : yükseklik üçgeninin kısa durumu (yukseklik_ozet), alarm yokken satırda gösterilir
     Başlık: Kalman açıksa ya da kamera kontrolü "GPS şüpheli" diyorsa hep "GPS şüpheli" (biri kapanıp
     diğeri sürünce başlık değişmesin). Sadece kamera kontrolü açık ve kararı başka ise onun başlığı."""
     kam_on = bool(kamera_d.get('alarm'))
@@ -314,10 +316,27 @@ def gps_birlesik(kalman, kalman_kalan, kayik_m, kamera_d, bolum):
         c_durum = 'kapandı (GPS ile kamera yeniden uyuşuyor)'
     else:
         c_durum = 'normal (GPS ile kamera uyuşuyor)'
-    kontroller = [['KALMAN', k_durum], ['KAMERA KONTROLÜ', c_durum]]
+    if yuk is not None:
+        y_durum = 'alarm: GPS yüksekliği şüpheli'
+    elif bolum.get('yuk'):
+        y_durum = 'kapandı (sensörler yeniden uyuşuyor)'
+    elif yuk_ozet and yuk_ozet.startswith('kapalı'):
+        y_durum = yuk_ozet
+    else:
+        y_durum = 'normal (üç sensör uyuşuyor)'
+    kontroller = [['KALMAN', k_durum], ['KAMERA KONTROLÜ', c_durum], ['YÜKSEKLİK ÜÇGENİ', y_durum]]
+    # alarmda olan kontrol(ler) önce (ekranda ilk çip vurgulu gösterilir)
+    kontroller.sort(key=lambda r: not r[1].startswith('alarm'))
 
-    gps_basligi = kalman is not None or karar == 'gps'
-    if gps_basligi:
+    gps_basligi = kalman is not None or karar == 'gps' or yuk is not None
+    if gps_basligi and kalman is None and not kam_on:
+        # sadece yükseklik üçgeni alarmda
+        sozluk = {'tur': 'yukseklik', 'baslik': 'GPS şüpheli', 'cumle': yuk['cumle'], 'kisa': yuk['kisa'],
+                  'oneri': {'et': 'NOT', 'metin': 'Barometre ile mesafe sensörü birbiriyle uyuşuyor.',
+                            'alt': 'ArduPilot yüksekliği barometreden alıyor (EK3_SRC1_POSZ = 1). '
+                                   'Üç sensör yeniden uyuşunca alarm kalkar.'},
+                  'anons': 'GPS şüpheli. GPS yüksekliği diğer iki sensörle uyuşmuyor.'}
+    elif gps_basligi:
         if kalman is not None and kam_on:
             cumle = f"İki kontrol de alarmda. Kalman: {kalman['kisa']}. Kamera kontrolü: {kam['cumle']}"
         elif kalman is not None:
@@ -337,7 +356,8 @@ def gps_birlesik(kalman, kalman_kalan, kayik_m, kamera_d, bolum):
     else:
         sozluk = dict(kam)
     # çipler: önce iki kontrolün durumu, sonra açık olan kontrol(ler)in kanıtı
-    ek = (kalman['cipler'] if kalman is not None else []) + (kam['cipler'] if kam_on else [])
+    ek = (kalman['cipler'] if kalman is not None else []) + (kam['cipler'] if kam_on else []) + (
+        [['AŞAN KENARLAR', ', '.join(yuk['kenarlar_ad'])]] if yuk is not None else [])
     sozluk['cipler'] = kontroller + ek
     sozluk['kontroller'] = kontroller
     sozluk['karar'] = karar

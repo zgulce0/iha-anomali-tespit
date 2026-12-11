@@ -11,6 +11,10 @@ from ekran import EkranDurumu, sunucu_baslat
 from spoof_tespit import SpoofIzleyici, spoofing_aciklama, kayik_aciklama
 from harita import HaritaDurumu
 from kamera_tespit import KameraIzleyici, kamera_aciklama, kamera_ozet, gps_birlesik, GK_ESIK, PENCERE_AD, KARARLAR
+from spoof_tespit import basinc_yukseklik
+from yukseklik_tespit import (YukseklikUcgeni, yukseklik_aciklama, yukseklik_ozet, KENARLAR as YUK_KENARLAR,
+                              KENAR_AD as YUK_KENAR_AD, KARAR_BASLIK as YUK_BASLIK, ESIK as YUK_ESIK, KONTROLLER as YUK_KONTROLLER,
+                              KONTROL_AD as YUK_KONTROL_AD)
 
 # --- Prometheus metriklerini tanımla ---
 
@@ -54,6 +58,15 @@ kamera_alarm = Gauge('drone_flow_alarm', 'GPS hızı ile kamera hızı uyuşmuyo
 # Alarm sırasında karar: 3 seri her zaman var, alarmdayken sadece biri 1.
 kamera_karar = Gauge('drone_flow_suspect', 'GPS-kamera alarmında karar (1=şu an bu karar): gps / kamera / belirsiz', ['drone_id', 'karar'])
 
+# Yükseklik üçgeni: GPS yüksekliği - barometre - mesafe sensörü (exporter/yukseklik_tespit.py). Sadece mesafe
+# sensörü olan sistemde (OPTIK=1). Kırmızı kararlar (gps / baro / mesafe) Telegram'a gider; 'belli_degil' sarı,
+# 'mesafe_gecersiz' bilgi: ikisi sadece ekranda.
+yuk_aktif = Gauge('drone_alt_check_active', 'Yükseklik üçgeni çalışıyor mu (1=evet, 0=yerde / hazır değil / mesafe sensörü yok)', ['drone_id'])
+yuk_karar = Gauge('drone_alt_check_suspect', 'Yükseklik üçgeni alarmında karar (1=şu an bu karar): gps / baro / mesafe / belli_degil / mesafe_gecersiz', ['drone_id', 'karar'])
+yuk_seviye = Gauge('drone_alt_check_level', 'Yükseklik üçgeni alarm seviyesi: 0=yok, 1=bilgi, 2=sarı, 3=kırmızı (Telegram yalnız 3)', ['drone_id'])
+yuk_oran = Gauge('drone_alt_check_ratio', 'Yükseklik üçgeni kenarı: en zor kontrolün değeri / eşik (1.0 = sınır)', ['drone_id', 'kenar'])
+YUK_KARARLAR = ('gps', 'baro', 'mesafe', 'belli_degil', 'mesafe_gecersiz')
+
 DRONE_ID = 'sitl_1'
 
 # v2: hover modeli manevrali ucuslarla da egitildi (analiz/model_egit.py --manevra). v2 dosyasi yoksa v1 kullanilir.
@@ -96,6 +109,15 @@ spoof_durum = {'alarm': False, 'sonuc': None, 'kayik': None}
 gps_bolum = {'bas': None, 'kal': False, 'kam': False}   # ekrandaki birleşik GPS alarmı (kamera_tespit.gps_birlesik)
 kamera = KameraIzleyici()
 kamera_durum = {'alarm': False, 'karar': None}
+
+# Yükseklik üçgeni: her sensörün son değeri ve zamanı. Saniyede 10 kez, son değerlerle bir adım atılır.
+# Bir değer bu süreden eskiyse yok sayılır (sensör kesildi): GPS 0,5 sn, barometre / mesafe / tutum 0,3 sn.
+yuk = YukseklikUcgeni()
+yuk_son = {'gps': (None, 0.0), 'baro': (None, 0.0), 'mesafe': (None, 0.0), 'tutum': ((None, None), 0.0)}
+YUK_YAS = {'gps': 0.5, 'baro': 0.3, 'mesafe': 0.3, 'tutum': 0.3}
+yuk_durum = {'p0': None, 'sonraki': 0.0, 'mesafe_goruldu': False, 'hata': None, 'alarm': None, 'seviye': None, 'd': None}
+YUK_SEVIYE_NO = {None: 0, 'bilgi': 1, 'sari': 2, 'kirmizi': 3}
+YUK_SEVIYE_AD = {'kirmizi': 'ALARMI', 'sari': 'UYARISI', 'bilgi': 'BİLGİSİ'}
 
 
 # Prometheus değerleri birkaç saniyede bir okur; sıçrama anındaki yüksek NIS ise yarım saniye sürer.
@@ -186,6 +208,102 @@ ISTENEN_HIZLAR = {27: 50, 30: 50, 24: 10,     # RAW_IMU, ATTITUDE: 50 Hz; GPS_RA
                   100: 10, 132: 10}           # GPS-kamera karşılaştırması: OPTICAL_FLOW, DISTANCE_SENSOR (OPTIK=1 ile)
 
 
+def yuk_adim(an):
+    """Yükseklik üçgeni: saniyede 10 adım, her sensörün son değeriyle. Üçgende bir hata olursa sadece üçgen
+    kapanır; exporter'ın geri kalanı (model, Kalman, kamera, ekran) çalışmaya devam eder."""
+    yuk_durum['sonraki'] = an + 0.1 if an - yuk_durum['sonraki'] > 1.0 else yuk_durum['sonraki'] + 0.1
+    if yuk_durum['hata'] is not None:
+        return
+    nan = float('nan')
+    try:
+        if not yuk_durum['mesafe_goruldu']:
+            d = {'hazir': False, 'sebep': 'mesafe sensörü yok (OPTIK=1 ile başlatılmalı)', 'karar': 'normal', 'alarm': None,
+                 'kenarlar': {e: None for e in YUK_KENARLAR}, 'oranlar': {e: None for e in YUK_KENARLAR}}
+        else:
+            def taze(ad):
+                v, t = yuk_son[ad]
+                return v if (v is not None and an - t <= YUK_YAS[ad]) else None
+            g, b, m, tt = taze('gps'), taze('baro'), taze('mesafe'), taze('tutum')
+            roll, pitch = tt if tt is not None else (nan, nan)
+            d = yuk.ornek(an, nan if g is None else g, nan if b is None else b, nan if m is None else m, roll, pitch)
+        yuk_durum['d'] = d
+        yuk_yaz(d)
+    except Exception as hata:               # üçgen kapanır, exporter durmaz
+        yuk_durum['hata'] = f"{type(hata).__name__}: {hata}"
+        yuk_durum['d'] = {'hazir': False, 'sebep': 'yazılım hatası, üçgen kapatıldı', 'karar': 'normal', 'alarm': None,
+                          'kenarlar': {e: None for e in YUK_KENARLAR}, 'oranlar': {e: None for e in YUK_KENARLAR}}
+        print(f"{datetime.now():%H:%M:%S} HATA: yükseklik üçgeni kapatıldı ({yuk_durum['hata']}); "
+              "diğer kontroller çalışmaya devam ediyor.", flush=True)
+        try:
+            yuk_yaz(yuk_durum['d'])
+        except Exception:
+            pass
+
+
+def yuk_yaz(d):
+    """Prometheus değerleri, /ops verisi ve alarm başlangıç/değişim/bitiş satırları."""
+    nan = float('nan')
+    yuk_aktif.labels(drone_id=DRONE_ID).set(1 if d.get('hazir') else 0)
+    a = d.get('alarm')
+    for k in YUK_KARARLAR:
+        yuk_karar.labels(drone_id=DRONE_ID, karar=k).set(1 if (a and a['karar'] == k) else 0)
+    yuk_seviye.labels(drone_id=DRONE_ID).set(YUK_SEVIYE_NO[a['seviye'] if a else None])
+    for e in YUK_KENARLAR:
+        v = (d.get('oranlar') or {}).get(e)
+        yuk_oran.labels(drone_id=DRONE_ID, kenar=e).set(nan if v is None else v)
+    onceki, onceki_sev = yuk_durum['alarm'], yuk_durum['seviye']
+    simdi = datetime.now()
+    ya = yukseklik_aciklama(d) if a else None
+    if a and onceki is None:
+        print(f"{simdi:%H:%M:%S} YÜKSEKLİK ÜÇGENİ {YUK_SEVIYE_AD[a['seviye']]} BAŞLADI | {ya['baslik']} | aşan kenarlar: "
+              f"{', '.join(YUK_KENAR_AD[e] for e in a['kenarlar_asti']) or '-'}", flush=True)
+    elif a and (a['karar'] != onceki or a['seviye'] != onceki_sev):
+        print(f"{simdi:%H:%M:%S} Yükseklik üçgeni: {ya['baslik']}"
+              + (" (sarıdan KIRMIZIYA yükseldi)" if a['seviye'] == 'kirmizi' and onceki_sev != 'kirmizi' else ''), flush=True)
+    elif not a and onceki is not None:
+        print(f"{simdi:%H:%M:%S} Yükseklik üçgeni alarmı bitti", flush=True)
+    yuk_durum['alarm'] = a['karar'] if a else None
+    yuk_durum['seviye'] = a['seviye'] if a else None
+    harita_yuk['veri'] = dict(d, aciklama=ya,
+                             esik={f"{e}_{o}": YUK_ESIK[(e, o)] for e in YUK_KENARLAR for o in YUK_KONTROLLER})
+
+
+harita_yuk = {'veri': None}      # /ops için son durum (main() harita nesnesine bağlar)
+
+
+def yuk_aciklama_guvenli():
+    d = yuk_durum['d']
+    return yukseklik_aciklama(d) if (d and d.get('alarm')) else None
+
+
+def yuk_sensor_bilgisi(ya):
+    """Barometre ya da mesafe sensörü şüpheli: ekrandaki kırmızı alarm sözlüğü (GPS alarmıyla aynı yer)."""
+    return {'tur': 'sensor', 'baslik': ya['baslik'], 'kisa': ya['kisa'], 'cumle': ya['cumle'],
+            'oneri': ({'et': 'NOT', 'metin': 'GPS ile mesafe sensörü birbiriyle uyuşuyor.',
+                       'alt': 'ArduPilot yüksekliği barometreden alıyor (EK3_SRC1_POSZ = 1); bu sensör uçuşu doğrudan etkiler.'}
+                      if ya['karar'] == 'baro' else
+                      {'et': 'NOT', 'metin': 'GPS ile barometre birbiriyle uyuşuyor.',
+                       'alt': 'Bu kurulumda ArduPilot mesafe sensörünü yükseklik için kullanmıyor (EK3_RNG_USE_HGT = -1).'}),
+            'anons': ya['baslik'] + '.',
+            'kontroller': [['YÜKSEKLİK ÜÇGENİ', 'alarm: ' + ya['baslik'].lower()]],
+            'cipler': [['YÜKSEKLİK ÜÇGENİ', 'alarm: ' + ya['baslik'].lower()], ['AŞAN KENARLAR',
+                       ', '.join(YUK_KENAR_AD[e] for e in ya['kenarlar_asti'])]],
+            'sure_sn': int(ya['sure_sn'])}
+
+
+def yuk_sari_bilgisi(ya):
+    """SARI (Telegram'a gitmez): kaynak belli değil, ya da sensör adı var ama fark yavaş oluşmuş (sadece mutlak seviye)."""
+    belli = ya['karar'] == 'belli_degil'
+    return {'baslik': ya['baslik'], 'kisa': ya['kisa'], 'cumle': ya['cumle'],
+            'alt': ('Sarı uyarı; Telegram\'a gönderilmez. Sensör adı veren karar çıkarsa kırmızı alarm olur.' if belli else
+                    'Sarı uyarı; Telegram\'a gönderilmez. Fark ani ya da hızlı değişirse aynı olay kırmızıya yükselir.'),
+            'oneri': {'et': 'NOT', 'metin': ('Yükseklik sensörleri uyuşmuyor; hangisinin bozuk olduğu belli değil.' if belli else
+                                             'Fark yavaş oluştu; sensörün kendi hatası da olabilir, yavaş bir saldırı da.'),
+                      'alt': 'Sarı uyarı, Telegram\'a gönderilmez.'},
+            'cipler': [['YÜKSEKLİK ÜÇGENİ', 'kaynak belli değil' if belli else 'sarı uyarı: ' + ya['baslik']], ['AŞAN KENARLAR',
+                       ', '.join(YUK_KENAR_AD[e] for e in ya['kenarlar_asti'])]]}
+
+
 def mesaj_hizlarini_iste(baglanti):
     for msg_id, hz in ISTENEN_HIZLAR.items():
         baglanti.mav.command_long_send(baglanti.target_system, baglanti.target_component,
@@ -219,6 +337,7 @@ def main():
     # Operatör ekranı (salt okunur web sayfası): http://localhost:8088/
     ekran = None
     harita = HaritaDurumu()
+    harita.yukseklik_kaynak = harita_yuk
     if dedektor is not None:
         ekran = EkranDurumu(Aciklayici(dedektor.model), DRONE_ID, os.environ.get('GRAFANA_PANEL_URL', ''))
         _, ekran_port = sunucu_baslat(ekran, harita=harita)
@@ -291,6 +410,7 @@ def main():
                 print("GPS ilk 3D fix'i aldı, jamming tespiti devrede.")
 
             kamera.gps(mesaj.vel, mesaj.cog, saglikli)
+            yuk_son['gps'] = ((mesaj.alt / 1000.0) if mesaj.fix_type >= 3 else None, simdi)
 
             # Anlık şüphe: bu paket jamming belirtisi taşıyor mu? (sadece hazırsa)
             if jam_durum['hazir'] and not saglikli:
@@ -347,9 +467,12 @@ def main():
         elif tip == 'ATTITUDE':
             spoof.attitude(mesaj.roll, mesaj.pitch, mesaj.yaw)
             kamera.attitude(mesaj.roll, mesaj.pitch, mesaj.yaw)
+            yuk_son['tutum'] = ((mesaj.roll, mesaj.pitch), time.monotonic())
 
         elif tip == 'DISTANCE_SENSOR':
             kamera.mesafe_sensoru(mesaj.current_distance)
+            yuk_son['mesafe'] = (mesaj.current_distance / 100.0, time.monotonic())
+            yuk_durum['mesafe_goruldu'] = True
 
         elif tip == 'OPTICAL_FLOW':
             kd = kamera.akis(time.monotonic(), mesaj.flow_comp_m_x, mesaj.flow_comp_m_y, mesaj.quality, son['armed'] == 1)
@@ -358,6 +481,10 @@ def main():
 
         elif tip == 'SCALED_PRESSURE':
             spoof.baro(mesaj.press_abs, saat=mesaj.time_boot_ms / 1000 if mesaj.time_boot_ms else None)
+            if mesaj.press_abs and mesaj.press_abs > 0:
+                if yuk_durum['p0'] is None:
+                    yuk_durum['p0'] = mesaj.press_abs      # sabit bir sıfır yeter; asıl sıfırı üçgen yerde alır
+                yuk_son['baro'] = (basinc_yukseklik(mesaj.press_abs, yuk_durum['p0']), time.monotonic())
 
         elif tip == 'RAW_IMU':
             spoof.raw_imu(mesaj.xacc, mesaj.yacc, mesaj.zacc,
@@ -365,6 +492,8 @@ def main():
             kamera.raw_imu(mesaj.xacc, mesaj.yacc, mesaj.zacc, mesaj.time_usec)
 
         an = time.monotonic()
+        if an >= yuk_durum['sonraki']:
+            yuk_adim(an)
         if an - son_istek >= 30:            # simülatör yeniden başlarsa hızlar sıfırlanır: ara ara tekrar iste
             mesaj_hizlarini_iste(baglanti)
             son_istek = an
@@ -399,24 +528,35 @@ def main():
                 # Ekranda tek GPS alarmı: Kalman ve kamera kontrolü aynı şeritte, ikisinin durumu ayrı satırda.
                 # Biri kapanıp diğeri sürse de alarm (ve süresi) kesilmez. Telegram kuralları ayrı ayrı çalışır.
                 kal_on, kam_on = spoof_durum['alarm'], bool(kamera.durum.get('alarm'))
-                if kal_on or kam_on:
+                ya = yuk_aciklama_guvenli()
+                yuk_gps_on = ya is not None and ya['karar'] == 'gps' and ya['seviye'] == 'kirmizi'
+                if kal_on or kam_on or yuk_gps_on:
                     if gps_bolum['bas'] is None:
-                        gps_bolum.update(bas=an, kal=False, kam=False)
+                        gps_bolum.update(bas=an, kal=False, kam=False, yuk=False)
                     gps_bolum['kal'] |= kal_on
                     gps_bolum['kam'] |= kam_on
+                    gps_bolum['yuk'] = gps_bolum.get('yuk', False) or yuk_gps_on
                     spoof_bilgi = gps_birlesik(spoofing_aciklama(spoof_durum['sonuc']) if kal_on else None,
                                                spoof_durum.get('kalan') if kal_on else None,
-                                               spoof_durum['kayik'], kamera.durum, gps_bolum)
+                                               spoof_durum['kayik'], kamera.durum, gps_bolum,
+                                               yuk=ya if yuk_gps_on else None, yuk_ozet=yukseklik_ozet(yuk_durum['d'] or {}))
                     spoof_bilgi['sure_sn'] = int(an - gps_bolum['bas'])
+                elif ya is not None and ya['seviye'] == 'kirmizi':
+                    # barometre ya da mesafe sensörü şüpheli: GPS alarmı yokken aynı kırmızı yerde gösterilir
+                    gps_bolum['bas'] = None
+                    spoof_bilgi = yuk_sensor_bilgisi(ya)
                 else:
                     gps_bolum['bas'] = None
                     spoof_bilgi = None
+                # sarı (kaynak belli değil): Kalman'ın kendi sarı uyarısı yoksa onun yerinde
+                yuk_sari = yuk_sari_bilgisi(ya) if (ya is not None and ya['seviye'] == 'sari'
+                                                    and spoof_durum['kayik'] is None) else None
                 ekran.guncelle(datetime.now(), son, baglanti.flightmode, sebep,
                                (mesafe / esik) if sebep is None else None, alarm, jam_simdi,
                                son['uydu'], son['fix'], tur if sebep is None else None, spoof_bilgi,
                                konum=harita.konum_ozeti(),
                                gps_kayik=(kayik_aciklama(spoof_durum['kayik'], spoof_durum.get('kayik_v') or 0.0)
-                                          if spoof_durum['kayik'] is not None else None),
+                                          if spoof_durum['kayik'] is not None else yuk_sari),
                                kamera=kamera_ozet(kamera.durum, kamera.kamera_goruldu))
                 ed = ekran.durum
                 harita.kare(datetime.now(), son['armed'] == 1, spoof_durum['alarm'], jam_simdi,
@@ -432,7 +572,9 @@ def main():
             print(f"mod {baglanti.flightmode} | armed {son['armed']} | irtifa {son['irtifa']} | "
                   f"motor {son['m1']} {son['m2']} {son['m3']} {son['m4']} | "
                   f"V {son['voltaj']} | A {son['akim']} | {model_ozet} | {spoof_ozet()} | "
-                  f"kamera: {kamera_ozet(kamera.durum, kamera.kamera_goruldu)}", flush=True)
+                  f"kamera: {kamera_ozet(kamera.durum, kamera.kamera_goruldu)} | "
+                  f"yükseklik üçgeni: {yukseklik_ozet(yuk_durum['d'] or {}) if yuk_durum['mesafe_goruldu'] else 'mesafe sensörü yok'}"
+                  + (f" (HATA: {yuk_durum['hata']})" if yuk_durum['hata'] else ''), flush=True)
 
 if __name__ == '__main__':
     main()

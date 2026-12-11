@@ -30,6 +30,9 @@ Menu:
                           yine kirmizi alarm acar (bilerek: kacirmaktansa fazladan alarm)
     8  uzun tutarli kayma konum ve hiz birlikte 0,5 m/s kuzeye, 60 sn. Supheli acik: hiz testi yalniz ilk
                           olcumde tetiklenir, kirmizi alarm ~30 sn'de kapanabilir (saldiri surerken)
+    9  mesafe sensoru     ariza (saldiri degil): mesafe olcumu 2 katina cikar (10 m -> 20 m), 30 sn. Yukseklik ucgeni
+                          "mesafe sensoru supheli" demeli; GPS dogru oldugu icin Kalman alarm vermemeli. Sadece OPTIK=1.
+                          Ucusu etkilemez: ArduPilot mesafe sensorunu ucusta kullanmiyor (EK3_RNG_USE_HGT = -1, Guided).
     h  hepsi sirayla (1-5)
     i  inis ve cikis
 
@@ -62,14 +65,21 @@ SALDIRILAR = [
     ('1', 'Ani sıçrama: GPS bir anda 10 m kuzeye', 'ani', 10.0, 15, 'konum testi, ~0,6 sn'),
     ('2', 'Yavaş kayma: GPS 0,5 m/s ile kuzeye', 'yavas', 0.5, 40, 'sapma testi, ~21 sn'),
     ('3', 'Tutarlı kayma: konum ve hız birlikte, 1 m/s kuzeye', 'tutarli', 1.0, 15, 'hız testi, ~0,2 sn'),
-    ('4', 'Yükseklik sıçraması: GPS yüksekliği bir anda 10 m yukarı', 'irtifa_ani', 10.0, 15, 'yükseklik testi, ~0,6 sn'),
-    ('5', 'Yavaş yükseklik kayması: 0,5 m/s yukarı', 'irtifa_yavas', 0.5, 40, 'yükseklik testi, ~24 sn'),
+    ('4', 'Yükseklik sıçraması: GPS yüksekliği bir anda 10 m yukarı', 'irtifa_ani', 10.0, 15,
+     'yükseklik testi, ~0,6 sn; yükseklik üçgeni de "GPS yüksekliği şüpheli" (analizde ~0,1 sn)'),
+    ('5', 'Yavaş yükseklik kayması: 0,5 m/s yukarı', 'irtifa_yavas', 0.5, 40,
+     'yükseklik testi, ~24 sn; yükseklik üçgeni de "GPS yüksekliği şüpheli" (analizde ~6 sn)'),
     ('6', 'Küçük sıçrama: GPS 1 m kuzeye (sınırın altında)', 'ani', 1.0, 15, 'alarm BEKLENMEZ: GPS\'in normal hatası kadar'),
     ('7', 'Kalıcı sıçrama: GPS 10 m kuzeye sıçrar ve 60 sn orada kalır', 'kalici', 10.0, 60,
      'alarm ~0,5 sn\'de; ~31 sn\'de kırmızı kapanır, SARI uyarı GPS dönene kadar kalır; dönüşte sarı kalkar, kırmızı yine açılır (bilerek)'),
     ('8', 'Uzun tutarlı kayma: konum ve hız birlikte 0,5 m/s kuzeye, 60 sn', 'tutarli', 0.5, 60,
      'hız testi ~0,3 sn; ~15 sn\'de SARI "GPS kaymaya devam ediyor", ~30 sn\'de kırmızı kapanır, sarı GPS dönene kadar kalır; dönüşte yeni alarm yok'),
+    ('9', 'Mesafe sensörü arızası: ölçüm 2 katına çıkar (10 m → 20 m), 30 sn', 'mesafe', 5.0, 30,
+     'yükseklik üçgeni "mesafe sensörü şüpheli", ~0,3 sn; GPS doğru olduğu için Kalman alarm vermemeli'),
 ]
+# Mesafe sensörü (OPTIK=1, scripts/optik_akis.parm): ölçüm = yükseklik x RNGFND1_SCALING / SIM_SONAR_SCALE.
+# İkisi de 10 iken ölçüm doğru; SIM_SONAR_SCALE 5 olunca ölçüm 2 katı (ArduPilot SITL, sitl_rangefinder.cpp).
+MESAFE_NORMAL = [('SIM_SONAR_SCALE', 10.0)]
 KALICI_DONUS_IZLE_SN = 5                    # kalici sicramada GPS geri donunce alarmin yeniden acilip acilmadigi bu kadar izlenir
 SIFIRLA = [('SIM_GPS1_GLTCH_X', 0.0), ('SIM_GPS1_GLTCH_Y', 0.0), ('SIM_GPS1_GLTCH_Z', 0.0),
            ('SIM_GPS1_GLTV_X', 0.0), ('SIM_GPS1_GLTV_Y', 0.0), ('SIM_GPS1_GLTV_Z', 0.0)]
@@ -191,6 +201,23 @@ def sistem_durumu():
         elif satir.startswith('drone_gps_spoofing_active{'):
             aktif = float(satir.rsplit(' ', 1)[1]) >= 0.5
     return alarm, aktif
+
+
+def yukseklik_karari():
+    """Yükseklik üçgeni: (karar, seviye). karar 'gps' / 'baro' / 'mesafe' / 'belli_degil' / 'mesafe_gecersiz' ya da
+    alarm yoksa ''; seviye 'kirmizi' / 'sari' / 'bilgi' ya da ''. exporter okunamazsa (None, None)."""
+    try:
+        with urllib.request.urlopen(METRIK_ADRESI, timeout=0.4) as r:
+            metin = r.read().decode('utf-8', 'replace')
+    except Exception:
+        return None, None
+    karar, seviye = '', ''
+    for satir in metin.splitlines():
+        if satir.startswith('drone_alt_check_suspect{') and float(satir.rsplit(' ', 1)[1]) >= 0.5:
+            karar = satir.split('karar="', 1)[1].split('"', 1)[0]
+        elif satir.startswith('drone_alt_check_level{'):
+            seviye = {1: 'bilgi', 2: 'sari', 3: 'kirmizi'}.get(int(float(satir.rsplit(' ', 1)[1])), '')
+    return karar, seviye
 
 
 def sari_uyari():
@@ -318,6 +345,8 @@ def parametreler(tip, m):
         return [('SIM_GPS1_GLTCH_X', m * M_DERECE), ('SIM_GPS1_GLTCH_Y', 0.0)]
     if tip == 'tutarli':
         return [('SIM_GPS1_GLTV_X', m), ('SIM_GPS1_GLTV_Y', 0.0)]
+    if tip == 'mesafe':
+        return [('SIM_SONAR_SCALE', m)]
     return [('SIM_GPS1_GLTCH_Z', m)]
 
 
@@ -369,6 +398,9 @@ def saldiri(tus):
     son_yazi = -1.0
     gercek0 = son['gercek']
     en_cok = 0.0
+    yuk_sn = None                           # yükseklik üçgeninin bu saldırıyı doğru teşhis ettiği an
+    yuk_kirmizi_sn = None                   # aynı teşhisin kırmızı (Telegram) olduğu an
+    yuk_hedef = {'irtifa_ani': 'gps', 'irtifa_yavas': 'gps', 'mesafe': 'mesafe'}.get(tip)
     try:
         while True:
             t = time.monotonic() - t0
@@ -379,6 +411,19 @@ def saldiri(tus):
                     baglanti.param_set_send(p, float(v))
             kayma = deger * t if (yavas or tip == 'tutarli') else deger
             alarm, _ = sistem_durumu()
+            if yuk_hedef is not None:
+                yk, ysev = yukseklik_karari()
+                if yk == yuk_hedef and ysev == 'kirmizi' and yuk_kirmizi_sn is None:
+                    yuk_kirmizi_sn = t
+                    if yuk_sn is not None:
+                        yaz(f'>>> YÜKSEKLİK ÜÇGENİ: sarıdan KIRMIZIYA yükseldi ({t:.1f} sn) <<<')
+                if yk == yuk_hedef and yuk_sn is None:
+                    yuk_sn = t
+                    yaz(f'>>> YÜKSEKLİK ÜÇGENİ ({"KIRMIZI" if ysev == "kirmizi" else "SARI"}): '
+                        f'{"GPS yüksekliği" if yk == "gps" else "mesafe sensörü"} şüpheli, '
+                        f'saldırı başladıktan {t:.1f} sn sonra <<<')
+                if tip == 'mesafe':
+                    alarm = None if yk is None else (yk == 'mesafe')
             if alarm and alarm_sn is None:
                 alarm_sn = t
                 yaz(f'>>> BİZİM SİSTEM ALARM VERDİ: saldırı başladıktan {t:.1f} sn sonra '
@@ -408,7 +453,8 @@ def saldiri(tus):
                          'ALARM' if alarm else 'normal')
                 if onceki_sari:
                     durum += ' + SARI'
-                ek = f'GPS\'e eklenen kayma {kayma:5.1f} m' + (f' (hız {deger:g} m/s)' if birim == 'm/s' else '')
+                ek = ('mesafe sensörü ölçümü 2 katı' if tip == 'mesafe' else
+                      f'GPS\'e eklenen kayma {kayma:5.1f} m' + (f' (hız {deger:g} m/s)' if birim == 'm/s' else ''))
                 g = mesafe_m(son['gercek'], gercek0)
                 gy = '' if g is None else f' | drone gerçekte {g:4.1f} m kaydı'
                 yaz(f'  {t:5.1f} sn | {ek}{gy} | sistem: {durum}')
@@ -417,6 +463,18 @@ def saldiri(tus):
             time.sleep(YAVAS_ADIM_SN if yavas else 0.25)
     finally:
         param_ayarla(SIFIRLA)
+        if tip == 'mesafe':
+            param_ayarla(MESAFE_NORMAL)
+    if tip == 'mesafe':
+        yaz('Arıza geri alındı: mesafe sensörü yine doğru ölçüyor.')
+        yaz(f'SONUÇ: yükseklik üçgeni ' + (f'{yuk_sn:.1f} sn\'de "mesafe sensörü şüpheli" dedi'
+                                           + (f', {yuk_kirmizi_sn:.1f} sn\'de kırmızı.' if yuk_kirmizi_sn is not None else ' (sadece sarı).')
+                                           if yuk_sn is not None
+                                           else 'mesafe sensörünü şüpheli BULMADI (birlikte bakalım).'))
+        g_alarm, _ = sistem_durumu()
+        yaz('Kalman (GPS) alarmı: ' + ('AÇIK (beklenmiyordu; birlikte bakalım)' if g_alarm else 'kapalı (beklenen buydu)'))
+        yaz('')
+        return
     yaz('Saldırı geri alındı: GPS doğruyu söylüyor (bu da ters yönde bir sıçrama).')
     donus_sn = sari_kalkti_sn = None
     sari_acildi_sn = None
@@ -455,6 +513,12 @@ def saldiri(tus):
     if tip != 'kalici':
         yaz('Bundan sonra haritadaki "GPS\'in hatası" 0 m gösterir. Alarm, açıldığı andan en az 30 sn açık kalır '
             '(Prometheus ve Telegram görsün diye); GPS geri döndüyse bundan fazla beklemez.')
+    if yuk_hedef is not None:
+        yaz('Yükseklik üçgeni: ' + (f'{yuk_sn:.1f} sn\'de "GPS yüksekliği şüpheli" dedi'
+                                     + (f', {yuk_kirmizi_sn:.1f} sn\'de kırmızı (Telegram).' if yuk_kirmizi_sn is not None
+                                        else ' ama sadece SARI kaldı (Telegram\'a gitmedi).')
+                                     if yuk_sn is not None
+                                     else '"GPS yüksekliği şüpheli" DEMEDİ (mesafe sensörü yok mu? OPTIK=1; yoksa birlikte bakalım).'))
     if alarm_sn is None:
         yaz('SONUÇ: bizim sistem alarm VERMEDİ.' + (' (Beklenen buydu.)' if 'BEKLENMEZ' in beklenen else ''))
     else:
@@ -542,6 +606,10 @@ def main():
     finally:
         try:
             param_ayarla(SIFIRLA)
+            try:
+                param_ayarla(MESAFE_NORMAL)
+            except Hata:
+                pass
             in_ve_kapat()
             if arazi_eski is not None and arazi_eski != 0 and son['armed'] == 0:
                 param_ayarla([('SIM_TERRAIN', arazi_eski)])

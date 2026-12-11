@@ -192,7 +192,7 @@ class Ucus:
             gorulen.append({'saat': _hms(saat), 'ne': jam['kisa']})
         baslik = jam['baslik'] if (len(gorulen) == 1 or jam['baslik'] == 'GPS şüpheli') else (
             'GPS spoofing şüphesi (birden fazla belirti)' if jam['tur'] == 'spoofing' else jam['baslik'])
-        r['tip'], r['etiket'], r['baslik'], r['ne'] = jam['tur'], 'GPS', baslik, jam['kisa']
+        r['tip'], r['etiket'], r['baslik'], r['ne'] = jam['tur'], ('SENSÖR' if jam['tur'] == 'sensor' else 'GPS'), baslik, jam['kisa']
         r['kanit'] = {'cumle': jam['cumle'], 'saat': _hms(saat), 'uydu': uydu, 'fix': fix, 'cipler': jam.get('cipler'),
                       'oneri': jam['oneri'], 'guven': None, 'guven_kaynak': None, 'sinyaller': [], 'telafi': []}
 
