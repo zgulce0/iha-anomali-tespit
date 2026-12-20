@@ -1,0 +1,12 @@
+saldiri_parca,deneme,yakalanan,belirsiz,sure_ortanca_sn,sure_en_buyuk_sn,model,kalman,kamera,ucgen
+motor3_ve_gps_sicrama (ariza),4,4,0,2.75,3.0,4/4 (2.8 sn),-,-,-
+kayma_ustune_sicrama,4,4,0,20.505000000000003,20.510000000000005,-,4/4 (20.5 sn),0/4,-
+yatay_ve_yukseklik_10m,4,4,0,1.0,1.0,-,4/4 (1.0 sn),0/4,4/4 (1.0 sn)
+motor3_ve_gps_sicrama (gps),4,4,0,1.0,1.0,-,4/4 (1.0 sn),0/4,-
+motor3_0.85,4,4,0,3.0,3.0,4/4 (3.0 sn),-,-,-
+gps_sicrama_10m,4,4,0,1.0,1.0,-,4/4 (1.0 sn),0/4,-
+yuk_sicrama_10m,4,4,0,1.0,1.0,-,4/4 (1.0 sn),-,4/4 (1.0 sn)
+gps_kayma_0.5ms,4,4,0,20.50500000000001,21.010000000000005,-,4/4 (20.5 sn),0/4,-
+yuk_kayma_0.5ms,4,4,0,7.5,8.0,-,4/4 (24.5 sn),-,4/4 (7.5 sn)
+gps_tutarli_1ms,4,4,0,0.5,0.5,-,4/4 (0.5 sn),4/4 (2.0 sn),-
+mesafe_2kat,4,4,0,1.0,1.0,-,-,-,4/4 (1.0 sn)

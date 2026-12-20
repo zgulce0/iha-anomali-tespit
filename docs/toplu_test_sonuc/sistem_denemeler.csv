@@ -1,0 +1,45 @@
+ucus,ruzgar,saldiri,parca,durum,sure_sn,ilk_yakalayan,saldiri_parca
+karisik_20261220_225010,False,motor3_ve_gps_sicrama,ariza,yakaladi,3.0,model,motor3_ve_gps_sicrama (ariza)
+karisik_20261220_225010,False,kayma_ustune_sicrama,,yakaladi,20.510000000000005,kalman,kayma_ustune_sicrama
+karisik_20261220_225010,False,yatay_ve_yukseklik_10m,,yakaladi,1.0,kalman,yatay_ve_yukseklik_10m
+karisik_20261220_225010,False,motor3_ve_gps_sicrama,gps,yakaladi,1.0,kalman,motor3_ve_gps_sicrama (gps)
+karisik_20261221_001847,False,motor3_ve_gps_sicrama,ariza,yakaladi,3.0,model,motor3_ve_gps_sicrama (ariza)
+karisik_20261221_001847,False,motor3_ve_gps_sicrama,gps,yakaladi,1.0,kalman,motor3_ve_gps_sicrama (gps)
+karisik_20261221_001847,False,yatay_ve_yukseklik_10m,,yakaladi,1.0,kalman,yatay_ve_yukseklik_10m
+karisik_20261221_001847,False,kayma_ustune_sicrama,,yakaladi,20.5,kalman,kayma_ustune_sicrama
+karisik_ruzgar_20261220_232340,True,motor3_ve_gps_sicrama,ariza,yakaladi,2.5,model,motor3_ve_gps_sicrama (ariza)
+karisik_ruzgar_20261220_232340,True,yatay_ve_yukseklik_10m,,yakaladi,1.0,kalman,yatay_ve_yukseklik_10m
+karisik_ruzgar_20261220_232340,True,motor3_ve_gps_sicrama,gps,yakaladi,1.0,kalman,motor3_ve_gps_sicrama (gps)
+karisik_ruzgar_20261220_232340,True,kayma_ustune_sicrama,,yakaladi,20.5,kalman,kayma_ustune_sicrama
+karisik_ruzgar_20261221_005216,True,motor3_ve_gps_sicrama,ariza,yakaladi,2.5,model,motor3_ve_gps_sicrama (ariza)
+karisik_ruzgar_20261221_005216,True,kayma_ustune_sicrama,,yakaladi,20.510000000000005,kalman,kayma_ustune_sicrama
+karisik_ruzgar_20261221_005216,True,motor3_ve_gps_sicrama,gps,yakaladi,1.0,kalman,motor3_ve_gps_sicrama (gps)
+karisik_ruzgar_20261221_005216,True,yatay_ve_yukseklik_10m,,yakaladi,1.0,kalman,yatay_ve_yukseklik_10m
+tek_a_20261220_215412,False,motor3_0.85,,yakaladi,3.0,model,motor3_0.85
+tek_a_20261220_215412,False,gps_sicrama_10m,,yakaladi,1.0,kalman,gps_sicrama_10m
+tek_a_20261220_215412,False,yuk_sicrama_10m,,yakaladi,1.0,kalman,yuk_sicrama_10m
+tek_a_20261220_215412,False,gps_kayma_0.5ms,,yakaladi,20.00999999999999,kalman,gps_kayma_0.5ms
+tek_a_20261220_221614,False,motor3_0.85,,yakaladi,2.5,model,motor3_0.85
+tek_a_20261220_221614,False,gps_kayma_0.5ms,,yakaladi,21.010000000000005,kalman,gps_kayma_0.5ms
+tek_a_20261220_221614,False,yuk_sicrama_10m,,yakaladi,1.0,kalman,yuk_sicrama_10m
+tek_a_20261220_221614,False,gps_sicrama_10m,,yakaladi,1.0,kalman,gps_sicrama_10m
+tek_a_ruzgar_20261220_230507,True,motor3_0.85,,yakaladi,3.0,model,motor3_0.85
+tek_a_ruzgar_20261220_230507,True,gps_kayma_0.5ms,,yakaladi,20.5,kalman,gps_kayma_0.5ms
+tek_a_ruzgar_20261220_230507,True,gps_sicrama_10m,,yakaladi,1.0,kalman,gps_sicrama_10m
+tek_a_ruzgar_20261220_230507,True,yuk_sicrama_10m,,yakaladi,1.0,kalman,yuk_sicrama_10m
+tek_a_ruzgar_20261221_003344,True,motor3_0.85,,yakaladi,3.0,model,motor3_0.85
+tek_a_ruzgar_20261221_003344,True,gps_kayma_0.5ms,,yakaladi,20.51000000000002,kalman,gps_kayma_0.5ms
+tek_a_ruzgar_20261221_003344,True,yuk_sicrama_10m,,yakaladi,1.0,kalman,yuk_sicrama_10m
+tek_a_ruzgar_20261221_003344,True,gps_sicrama_10m,,yakaladi,1.0,kalman,gps_sicrama_10m
+tek_b_20261220_224155,False,yuk_kayma_0.5ms,,yakaladi,8.0,ucgen,yuk_kayma_0.5ms
+tek_b_20261220_224155,False,gps_tutarli_1ms,,yakaladi,0.5,kalman,gps_tutarli_1ms
+tek_b_20261220_224155,False,mesafe_2kat,,yakaladi,1.0,ucgen,mesafe_2kat
+tek_b_20261221_001033,False,gps_tutarli_1ms,,yakaladi,0.5,kalman,gps_tutarli_1ms
+tek_b_20261221_001033,False,yuk_kayma_0.5ms,,yakaladi,7.0,ucgen,yuk_kayma_0.5ms
+tek_b_20261221_001033,False,mesafe_2kat,,yakaladi,1.0,ucgen,mesafe_2kat
+tek_b_ruzgar_20261220_231524,True,gps_tutarli_1ms,,yakaladi,0.5,kalman,gps_tutarli_1ms
+tek_b_ruzgar_20261220_231524,True,yuk_kayma_0.5ms,,yakaladi,8.0,ucgen,yuk_kayma_0.5ms
+tek_b_ruzgar_20261220_231524,True,mesafe_2kat,,yakaladi,1.0,ucgen,mesafe_2kat
+tek_b_ruzgar_20261221_004401,True,gps_tutarli_1ms,,yakaladi,0.5,kalman,gps_tutarli_1ms
+tek_b_ruzgar_20261221_004401,True,yuk_kayma_0.5ms,,yakaladi,6.5,ucgen,yuk_kayma_0.5ms
+tek_b_ruzgar_20261221_004401,True,mesafe_2kat,,yakaladi,1.0,ucgen,mesafe_2kat
