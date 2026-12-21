@@ -128,6 +128,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--yazi);font:13px/
     <span class="cp" id="c-gps"><i></i><span>GPS</span></span>
     <span class="cp" id="c-kam"><i></i><span>Kamera</span></span>
     <span class="cp" id="c-imu"><i></i><span>İvmeölçer</span></span>
+    <span class="cp" id="c-bil" title="Prometheus, Alertmanager ve Telegram gönderimi 10 sn'de bir kontrol edilir"><i></i><span>Telegram</span></span>
   </div>
   <div class="sg"><span class="sim" id="simrozet" hidden>SITL SİMÜLASYON</span><span class="saat mono" id="saat">--:--:--</span></div>
 </header>
@@ -866,6 +867,8 @@ function ustCiz() {
     cip('c-kam', K.izleniyor ? (K.alarm && K.karar === 'kamera' ? 'k' : 'y') : '', K.izleniyor ? 'Kamera · izleniyor' : 'Kamera · kapalı');
     cip('c-imu', K.izleniyor ? 'y' : '', K.izleniyor ? 'İvmeölçer · karşılaştırılıyor' : 'İvmeölçer');
     $('simrozet').hidden = !H.simulasyon;
+    const B = H.bildirim || {};
+    cip('c-bil', B.durum === 'ok' ? 'y' : B.durum === 'sorun' ? 'k' : '', B.durum === 'ok' ? 'Telegram · çalışıyor' : B.durum === 'sorun' ? `TELEGRAM ÇALIŞMIYOR · ${B.neden}` : 'Telegram · kontrol ediliyor');
   }
   $('saat').textContent = saatYaz(new Date());
 }

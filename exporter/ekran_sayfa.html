@@ -38,6 +38,7 @@ button,a.dugme{font-family:inherit}
 .hap.cyan{color:var(--cyan);border-color:#1D4457}
 .hap.yesil{color:var(--yesil);border-color:#1F5A47}
 .hap.beyaz{color:var(--yazi)}
+.hap.kirmizi{color:#ffb3aa;border-color:#7a2a24;background:rgba(255,69,58,.14)}
 .ses{display:inline-flex;align-items:center;gap:8px;font:600 13px var(--sans);color:var(--yazi);background:var(--kart2);border:1px solid var(--cizgi2);border-radius:999px;padding:8px 16px;min-height:40px;cursor:pointer}
 .ses:hover{border-color:var(--yazi3)}
 .ses:focus-visible,a.dugme:focus-visible,a.baglanti:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
@@ -324,6 +325,7 @@ body.pano td{padding:8px 10px}
       <span class="hap cyan">SİMÜLASYON</span>
       <span class="hap" id="hapMotor">MOTORLAR —</span>
       <span class="hap beyaz" id="hapMod" hidden></span>
+      <span class="hap kirmizi" id="hapBildirim" hidden title="Prometheus, Alertmanager ve Telegram gönderimi 10 sn'de bir kontrol edilir"></span>
     </div>
     <div class="sag">
       <select class="ses-sec" id="sesSec" aria-label="Sesli uyarının sesi" title="Sesli uyarının sesini seç (seçince örnek cümle okunur)" hidden></select>
@@ -830,6 +832,7 @@ function panelCiz(d){
   metinYaz($("hapMotor"), "MOTORLAR " + (d.armed ? "AKTİF" : "KAPALI"));
   $("hapMotor").className = "hap" + (d.armed ? " yesil" : "");
   const hm = $("hapMod"); hm.hidden = !d.mod; metinYaz(hm, d.mod || "");
+  const hb = $("hapBildirim"), B = d.bildirim || {}; hb.hidden = B.durum !== "sorun"; metinYaz(hb, B.durum === "sorun" ? "TELEGRAM BİLDİRİMİ ÇALIŞMIYOR · " + (B.neden || "") : "");
 
   batGuncelle(veri ? d.batarya : null);
   const vm = a ? S[4].normal : 12.31, am = a ? S[5].normal : 28.8;

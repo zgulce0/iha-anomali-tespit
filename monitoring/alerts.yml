@@ -100,3 +100,24 @@ groups:
         annotations:
           summary: "Mesafe sensörü şüpheli ({{ $labels.drone_id }})"
           description: "Mesafe sensörü GPS yüksekliği ve barometreden ayrıştı; GPS ile barometre birbiriyle uyuşuyor."
+
+      # 22 Aralık: zincirin kendisi. Exporter çökerse ya da drone bağlantısı koparsa dedektörler susar ve önceden
+      # Telegram'a hiçbir şey gitmiyordu. İkisi de sadece araç son 2 dk içinde havadaysa (> 1 m) çalar: sistemi
+      # günün sonunda kapatınca mesaj gelmesin. (Prometheus ya da Alertmanager'ın kendisi kapanırsa bunu bir
+      # Prometheus kuralı bildiremez; onu operatör ekranı gösterir: exporter/bildirim_izle.py.)
+      - alert: ExporterKapali
+        expr: up{job="drone_exporter"} == 0 and on(job) max_over_time(drone_altitude[2m]) > 1
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Tespit programı (exporter) çalışmıyor"
+          description: "Prometheus exporter'a ulaşamıyor; araç son 2 dk içinde havadaydı. Exporter açılana kadar hiçbir saldırı ve arıza tespit edilmez."
+      - alert: DroneBaglantisiKoptu
+        expr: drone_connected == 0 and on(drone_id) max_over_time(drone_altitude[2m]) > 1
+        for: 10s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Drone ile bağlantı koptu ({{ $labels.drone_id }})"
+          description: "Exporter 5 sn'den uzun süredir drone'dan veri alamıyor; araç son 2 dk içinde havadaydı. Bu sırada tespit yapılamaz."

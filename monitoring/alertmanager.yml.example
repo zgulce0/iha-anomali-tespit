@@ -2,8 +2,12 @@
      - /etc/alertmanager/telegram.tmpl
    route:
      receiver: telegram
+     # 22 Aralık: group_by olmadan bütün alarmlar tek grupta toplanıyor, grup dakikada bir gönderiyordu.
+     # Toplu testte 34 alarmın 13'ünün ALARM mesajı hiç gitmedi (25-55 sn süren alarm iki gönderimin arasına düştü),
+     # BİTTİ mesajları tekrar etti. Bu iki satırla 7/7, 5 sn gecikme, her alarm için tek BİTTİ.
+     group_by: ['alertname', 'karar']
      group_wait: 5s
-     group_interval: 1m
+     group_interval: 10s
      repeat_interval: 1h
 
    receivers:

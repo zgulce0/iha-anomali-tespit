@@ -68,6 +68,11 @@ def cesium_anahtari():
         return None
 
 
+def _bildirim_durumu():
+    from bildirim_izle import GOZCU
+    return GOZCU.durum()
+
+
 class HaritaDurumu:
     def __init__(self):
         self.kilit = threading.Lock()
@@ -328,6 +333,7 @@ class HaritaDurumu:
                 'iz_gps': [p[1:4] for p in self.iz_gps],
                 'olaylar': [{k: v for k, v in x.items() if k != '_an'} for x in self.olaylar],
                 'son_guvenilir': self.son_guvenilir,
+                'bildirim': _bildirim_durumu(),
                 'ev': self.ev, 'durum': self.durum, 'kamera': self.kamera,
                 'yukseklik': (self.yukseklik_kaynak or {}).get('veri'),
                 'simulasyon': self.gercek is not None,

@@ -626,6 +626,17 @@ class SpoofIzleyici:
         """Sari uyari bir hiz notundan geliyorsa (GPS hala kayiyor) hiz, m/s; yoksa 0."""
         return self.det.hiz_notu() if self.det.kayik_uyari() else 0.0
 
+    def tam_sifirla(self):
+        """Yeni ucus (motorlar calistirildi) ya da GPS zaman tabani degisti: filtreler VE acik alarm kilidi
+        sifirlanir (sifirla()'dan farki: kilit de silinir). 22 Aralik eklendi."""
+        self.det.sifirla()
+        self.det_z.sifirla()
+        self.det.kilit_bitis = -1.0
+        self.det_z.kilit_bitis = -1.0
+        self.aktif = False
+        self.son = None
+        self.son_z = None
+
     def alarm(self, t):
         """Kilit suresi dolmadiysa True (izleme kesilse bile acik alarm kilit suresince surer)."""
         return t <= self.det.kilit_bitis or t <= self.det_z.kilit_bitis

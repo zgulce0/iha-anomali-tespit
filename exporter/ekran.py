@@ -507,8 +507,9 @@ class EkranDurumu:
 
     # --- JSON ---------------------------------------------------------------------------
     def json(self):
+        from bildirim_izle import GOZCU
         with self.kilit:
-            return _dump(self.durum)
+            return _dump(dict(self.durum, bildirim=GOZCU.durum()))
 
     def gecmis(self, n=0):
         """Rapor verisi: n=0 son uçuş, n=1 bir önceki... Uçuş yoksa 'ucus' None."""

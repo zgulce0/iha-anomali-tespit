@@ -1,5 +1,6 @@
 from pymavlink import mavutil
 from prometheus_client import start_http_server, Gauge
+import math
 import os
 import time
 from collections import deque
@@ -10,6 +11,7 @@ from aciklama import Aciklayici
 from ekran import EkranDurumu, sunucu_baslat
 from spoof_tespit import SpoofIzleyici, spoofing_aciklama, kayik_aciklama
 from harita import HaritaDurumu
+from bildirim_izle import GOZCU as BILDIRIM_GOZCUSU
 from kamera_tespit import KameraIzleyici, kamera_aciklama, kamera_ozet, gps_birlesik, GK_ESIK, PENCERE_AD, KARARLAR
 from spoof_tespit import basinc_yukseklik
 from yukseklik_tespit import (YukseklikUcgeni, yukseklik_aciklama, yukseklik_ozet, KENARLAR as YUK_KENARLAR,
@@ -38,6 +40,9 @@ spoof_nis_z = Gauge('drone_gps_spoof_nis_alt', 'GPS yükseklik yeniliği NIS, so
 # Sarı uyarı: GPS sıçraması geri alınmadı (m; 0 = uyarı yok). Telegram kuralı YOK, sadece ekran ve Grafana.
 spoof_kayik = Gauge('drone_gps_spoof_unreverted_m', 'Geri alınmamış GPS sıçraması ya da hesaplanan kayma (m, 0=yok; sarı uyarı, sınır ~7.3)', ['drone_id'])
 spoof_kayik_v = Gauge('drone_gps_spoof_drift_rate_ms', 'Sarı uyarı: GPS hızındaki açıklanamayan değişim (m/s, 0=yok)', ['drone_id'])
+# 22 Aralık: geçersiz değerli (NaN, sonsuz, 3D fix'te 0,0 konum) ya da zamanı tutarsız mesajlar işlenmez, sayılır
+gecersiz_mesaj = Gauge('drone_invalid_messages', 'Reddedilen MAVLink mesajı sayısı (exporter açıldığından beri): '
+                       'NaN/sonsuz değer, 3D fix ile 0,0 konum, GPS zaman damgası sıçraması', ['drone_id', 'tur'])
 spoof_celiski = Gauge('drone_gps_spoofing_alt_conflict', "Kalman'ın sadece yükseklik alarmı ile yükseklik üçgeni çelişiyor: "
                       "üçgen son 30 sn içinde kırmızıda 'barometre' dedi (1=evet; ekran barometreyi gösterir, GPSSpoofing "
                       "Telegram'ı gönderilmez)", ['drone_id'])
@@ -119,6 +124,57 @@ kamera_durum = {'alarm': False, 'karar': None}
 # gönderilmez (monitoring/alerts.yml). 30 sn: testte üçgenin kırmızısı Kalman'dan en çok 9,5 sn önce kapandı.
 CELISKI_SN = 30.0
 yuk_baro_son = {'an': None, 'ya': None}
+
+# Mesaj geçerliliği (22 Aralık zorlama testi): tek bir NaN optik akış mesajı kamera-ivmeölçer kontrolünü uçuş
+# sonuna kadar NaN bırakıyordu; zaman damgası ileri sıçramış tek bir GPS mesajı Kalman alarmını ~8 dk açık
+# tutuyordu (alarm süresi GPS zamanıyla hesaplanıyor). Bu mesajlar işlenmez, drone_invalid_messages'te sayılır.
+GPS_ZAMAN_GERI_SN = 1.0        # GPS zaman damgası bundan fazla geri giderse
+GPS_ZAMAN_ILERI_SN = 5.0       # ya da bundan fazla ileri sıçrarsa mesaj reddedilir
+GPS_ZAMAN_YENI_TABAN_N = 10    # art arda bu kadar (~2 sn) tutarsız mesaj gelirse yeni zaman tabanı kabul edilir
+                               # (ör. otopilot yeniden başladı): Kalman tamamen sıfırlanır
+gecersiz_sayac = {}
+gps_zaman = {'son': None, 'atlama': 0}
+
+
+def _sonlu(*degerler):
+    return all(isinstance(v, (int, float)) and math.isfinite(v) for v in degerler)
+
+
+def mesaj_gecerli(tip, m):
+    """İşlenecek mesajın değerleri fiziksel olarak mümkün mü (sadece kesin imkânsızlar reddedilir)."""
+    if tip == 'GPS_RAW_INT':
+        return not (m.fix_type >= 3 and m.lat == 0 and m.lon == 0)
+    if tip == 'SCALED_PRESSURE':
+        return _sonlu(m.press_abs) and m.press_abs > 0
+    if tip == 'ATTITUDE':
+        return _sonlu(m.roll, m.pitch, m.yaw)
+    if tip == 'OPTICAL_FLOW':
+        return _sonlu(m.flow_comp_m_x, m.flow_comp_m_y)
+    return True
+
+
+def gecersiz_say(tur):
+    gecersiz_sayac[tur] = gecersiz_sayac.get(tur, 0) + 1
+    gecersiz_mesaj.labels(drone_id=DRONE_ID, tur=tur).set(gecersiz_sayac[tur])
+    if gecersiz_sayac[tur] in (1, 10, 100, 1000):
+        print(f"{datetime.now():%H:%M:%S} UYARI: geçersiz mesaj reddedildi ({tur}), toplam {gecersiz_sayac[tur]}", flush=True)
+
+
+def gps_zamani_tutarli(t):
+    """GPS_RAW_INT zaman damgası bir öncekiyle tutarlı mı. Tutarsızsa mesaj işlenmez; art arda
+    GPS_ZAMAN_YENI_TABAN_N tutarsız mesaj gelirse yeni taban kabul edilir ve Kalman tamamen sıfırlanır."""
+    s = gps_zaman['son']
+    if s is None or s - GPS_ZAMAN_GERI_SN <= t <= s + GPS_ZAMAN_ILERI_SN:
+        gps_zaman.update(son=t, atlama=0)
+        return True
+    gps_zaman['atlama'] += 1
+    if gps_zaman['atlama'] >= GPS_ZAMAN_YENI_TABAN_N:
+        print(f"{datetime.now():%H:%M:%S} UYARI: GPS zaman damgası yeni bir tabana geçti ({s:.1f} -> {t:.1f} sn); "
+              f"Kalman sıfırlandı", flush=True)
+        spoof.tam_sifirla()
+        gps_zaman.update(son=t, atlama=0)
+        return True
+    return False
 
 # Yükseklik üçgeni: her sensörün son değeri ve zamanı. Saniyede 10 kez, son değerlerle bir adım atılır.
 # Bir değer bu süreden eskiyse yok sayılır (sensör kesildi): GPS 0,5 sn, barometre / mesafe / tutum 0,3 sn.
@@ -364,6 +420,7 @@ def main():
         ekran = EkranDurumu(Aciklayici(dedektor.model), DRONE_ID, os.environ.get('GRAFANA_PANEL_URL', ''))
         _, ekran_port = sunucu_baslat(ekran, harita=harita)
         print(f"Operatör ekranı: http://localhost:{ekran_port}/   3B harita: http://localhost:{ekran_port}/harita")
+    BILDIRIM_GOZCUSU.baslat()           # Prometheus / Alertmanager / Telegram zinciri gözcüsü (ekranda gösterilir)
     sonraki_karar = time.monotonic()
     onceki_alarm = False
     son_tur = None          # son verilen kararda alarmın türü (karar verilemezken alarm tutulursa kullanılır)
@@ -382,6 +439,12 @@ def main():
 
         baglanti_durumu.labels(drone_id=DRONE_ID).set(1)
         tip = mesaj.get_type()
+        if not mesaj_gecerli(tip, mesaj):
+            gecersiz_say(tip)
+            continue
+        if tip == 'GPS_RAW_INT' and mesaj.time_usec and not gps_zamani_tutarli(mesaj.time_usec / 1e6):
+            gecersiz_say('GPS_RAW_INT_zaman')
+            continue
         if tip in ('SIMSTATE', 'GPS_RAW_INT', 'GLOBAL_POSITION_INT', 'ATTITUDE'):
             harita.mesaj(mesaj)
 
@@ -405,7 +468,11 @@ def main():
         elif tip == 'HEARTBEAT':
             # Yer istasyonunun (GCS) kalp atışını sayma, sadece drone'unkini
             if mesaj.type != mavutil.mavlink.MAV_TYPE_GCS:
-                son['armed'] = 1 if (mesaj.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED) else 0
+                yeni_armed = 1 if (mesaj.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED) else 0
+                if yeni_armed == 1 and son['armed'] == 0:
+                    # yeni uçuş: önceki uçuştan kalan Kalman alarmı ve durumu taşınmasın (22 Aralık)
+                    spoof.tam_sifirla()
+                son['armed'] = yeni_armed
 
         elif tip == 'SERVO_OUTPUT_RAW':
             # 4 motorun PWM değeri (1000 = durgun, 2000 = tam güç)
