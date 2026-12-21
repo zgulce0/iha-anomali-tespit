@@ -181,6 +181,9 @@ def analiz(veri, cikti):
         sure_ortanca_sn=('sure_sn', 'median'), sure_en_buyuk_sn=('sure_sn', 'max')).reset_index()
     for d in ['model', 'kalman', 'kamera', 'ucgen']:
         x = den[den['dedektor'] == d].copy()
+        if x.empty:                       # bu uçuşlarda bu dedektörün beklendiği saldırı yok
+            oz[d] = '-'
+            continue
         x['saldiri_parca'] = x['saldiri'] + np.where(x['parca'] != '', ' (' + x['parca'] + ')', '')
         c = x.groupby('saldiri_parca').apply(
             lambda g: f"{(g['durum'] == 'yakaladi').sum()}/{len(g)} ({g['sure_sn'].median():.1f} sn)"

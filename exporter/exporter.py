@@ -38,6 +38,9 @@ spoof_nis_z = Gauge('drone_gps_spoof_nis_alt', 'GPS yükseklik yeniliği NIS, so
 # Sarı uyarı: GPS sıçraması geri alınmadı (m; 0 = uyarı yok). Telegram kuralı YOK, sadece ekran ve Grafana.
 spoof_kayik = Gauge('drone_gps_spoof_unreverted_m', 'Geri alınmamış GPS sıçraması ya da hesaplanan kayma (m, 0=yok; sarı uyarı, sınır ~7.3)', ['drone_id'])
 spoof_kayik_v = Gauge('drone_gps_spoof_drift_rate_ms', 'Sarı uyarı: GPS hızındaki açıklanamayan değişim (m/s, 0=yok)', ['drone_id'])
+spoof_celiski = Gauge('drone_gps_spoofing_alt_conflict', "Kalman'ın sadece yükseklik alarmı ile yükseklik üçgeni çelişiyor: "
+                      "üçgen son 30 sn içinde kırmızıda 'barometre' dedi (1=evet; ekran barometreyi gösterir, GPSSpoofing "
+                      "Telegram'ı gönderilmez)", ['drone_id'])
 spoof_fark_z = Gauge('drone_gps_spoof_alt_diff_m', 'Kestirilen GPS-barometre yükseklik farkı (mutlak), son 5 sn en yüksek (m, sınır ~11.7)', ['drone_id'])
 
 # Anomali modeli (Mahalanobis): normal uçuştan ne kadar uzak?
@@ -109,6 +112,13 @@ spoof_durum = {'alarm': False, 'sonuc': None, 'kayik': None}
 gps_bolum = {'bas': None, 'kal': False, 'kam': False}   # ekrandaki birleşik GPS alarmı (kamera_tespit.gps_birlesik)
 kamera = KameraIzleyici()
 kamera_durum = {'alarm': False, 'karar': None}
+
+# Kalman'ın yükseklik testi barometreyi doğru kabul eder (spoof_tespit.IrtifaDedektor): barometre bozulunca
+# GPS yüksekliğini suçlar (21 Aralık barometre testi: 8 arızanın 8'inde). Üçgen son CELISKI_SN içinde kırmızıda
+# "barometre" dediyse ve Kalman'ın alarmı sadece yükseklikteyse ekran barometreyi gösterir; GPSSpoofing Telegram'ı
+# gönderilmez (monitoring/alerts.yml). 30 sn: testte üçgenin kırmızısı Kalman'dan en çok 9,5 sn önce kapandı.
+CELISKI_SN = 30.0
+yuk_baro_son = {'an': None, 'ya': None}
 
 # Yükseklik üçgeni: her sensörün son değeri ve zamanı. Saniyede 10 kez, son değerlerle bir adım atılır.
 # Bir değer bu süreden eskiyse yok sayılır (sensör kesildi): GPS 0,5 sn, barometre / mesafe / tutum 0,3 sn.
@@ -276,10 +286,22 @@ def yuk_aciklama_guvenli():
     return yukseklik_aciklama(d) if (d and d.get('alarm')) else None
 
 
-def yuk_sensor_bilgisi(ya):
-    """Barometre ya da mesafe sensörü şüpheli: ekrandaki kırmızı alarm sözlüğü (GPS alarmıyla aynı yer)."""
+def yuk_sensor_bilgisi(ya, kalman=None, ucgen_acik=True):
+    """Barometre ya da mesafe sensörü şüpheli: ekrandaki kırmızı alarm sözlüğü (GPS alarmıyla aynı yer).
+    kalman: Kalman'ın yükseklik alarmı da açıksa (çelişki, bkz. CELISKI_SN) onun açıklaması; ucgen_acik=False ise
+    üçgen kapandı ama son CELISKI_SN içinde barometre dedi."""
+    if kalman is not None:
+        u_satir = 'alarm: ' + ya['baslik'].lower() if ucgen_acik else 'kapandı; az önce barometreyi gösterdi'
+        k_satir = "alarm (yükseklik): barometreyi doğru kabul eder, bu yüzden GPS'i gösteriyor"
+        b = yuk_sensor_bilgisi(ya)
+        b['cumle'] = ya['cumle'] + (" Kalman'ın yükseklik kontrolü de alarmda: barometreyi doğru kabul ettiği için "
+                                    "GPS yüksekliğini gösteriyor.")
+        b['kontroller'] = [['YÜKSEKLİK ÜÇGENİ', u_satir], ['KALMAN', k_satir]]
+        b['cipler'] = [['YÜKSEKLİK ÜÇGENİ', u_satir], ['KALMAN', k_satir]] + b['cipler'][1:]
+        return b
     return {'tur': 'sensor', 'baslik': ya['baslik'], 'kisa': ya['kisa'], 'cumle': ya['cumle'],
-            'oneri': ({'et': 'NOT', 'metin': 'GPS ile mesafe sensörü birbiriyle uyuşuyor.',
+            'oneri': ({'et': 'NOT', 'metin': 'GPS ile mesafe sensörü birbiriyle uyuşuyor. Ekrandaki irtifa barometreden '
+                                             'geliyor; irtifa değerine güvenme.',
                        'alt': 'ArduPilot yüksekliği barometreden alıyor (EK3_SRC1_POSZ = 1); bu sensör uçuşu doğrudan etkiler.'}
                       if ya['karar'] == 'baro' else
                       {'et': 'NOT', 'metin': 'GPS ile barometre birbiriyle uyuşuyor.',
@@ -523,20 +545,36 @@ def main():
                 print(f"{datetime.now():%H:%M:%S} Anomali alarmı bitti | {model_ozet}", flush=True)
             onceki_alarm = alarm
 
+            # Kalman (yükseklik) ile üçgen (barometre) çelişkisi: bkz. CELISKI_SN. Ekran olmasa da metrik yazılır.
+            kal_on, kam_on = spoof_durum['alarm'], bool(kamera.durum.get('alarm'))
+            ya = yuk_aciklama_guvenli()
+            yuk_gps_on = ya is not None and ya['karar'] == 'gps' and ya['seviye'] == 'kirmizi'
+            ya_baro = ya is not None and ya['karar'] == 'baro' and ya['seviye'] == 'kirmizi'
+            if ya_baro:
+                yuk_baro_son.update(an=an, ya=ya)
+            kal_ac = spoofing_aciklama(spoof_durum['sonuc']) if kal_on else None
+            # kamera kontrolü "GPS" diyorsa GPS'e karşı başka kanıt var: çelişki sayılmaz. "kamera" / "belli değil"
+            # kararları sayılmaz (barometre testinde drone 20-39 m'ye çıkınca kamera kontrolü yanlış alarm verdi)
+            kam_gps = kam_on and kamera.durum.get('karar') == 'gps'
+            celiski = (kal_ac is not None and kal_ac['baslik'].endswith('(yükseklik)') and not kam_gps
+                       and not yuk_gps_on and yuk_baro_son['an'] is not None and an - yuk_baro_son['an'] <= CELISKI_SN)
+            spoof_celiski.labels(drone_id=DRONE_ID).set(1 if celiski else 0)
             if ekran is not None:
                 jam_simdi = jam_durum['son'] is not None and (an - jam_durum['son']) < JAM_TUTMA_SN
                 # Ekranda tek GPS alarmı: Kalman ve kamera kontrolü aynı şeritte, ikisinin durumu ayrı satırda.
                 # Biri kapanıp diğeri sürse de alarm (ve süresi) kesilmez. Telegram kuralları ayrı ayrı çalışır.
-                kal_on, kam_on = spoof_durum['alarm'], bool(kamera.durum.get('alarm'))
-                ya = yuk_aciklama_guvenli()
-                yuk_gps_on = ya is not None and ya['karar'] == 'gps' and ya['seviye'] == 'kirmizi'
-                if kal_on or kam_on or yuk_gps_on:
+                if celiski:
+                    # yükseklik sorusunda üçgen karar verir: ekran barometreyi gösterir, Kalman satırı açıklar
+                    gps_bolum['bas'] = None
+                    spoof_bilgi = yuk_sensor_bilgisi(ya if ya_baro else yuk_baro_son['ya'], kalman=kal_ac,
+                                                     ucgen_acik=ya_baro)
+                elif kal_on or kam_on or yuk_gps_on:
                     if gps_bolum['bas'] is None:
                         gps_bolum.update(bas=an, kal=False, kam=False, yuk=False)
                     gps_bolum['kal'] |= kal_on
                     gps_bolum['kam'] |= kam_on
                     gps_bolum['yuk'] = gps_bolum.get('yuk', False) or yuk_gps_on
-                    spoof_bilgi = gps_birlesik(spoofing_aciklama(spoof_durum['sonuc']) if kal_on else None,
+                    spoof_bilgi = gps_birlesik(kal_ac,
                                                spoof_durum.get('kalan') if kal_on else None,
                                                spoof_durum['kayik'], kamera.durum, gps_bolum,
                                                yuk=ya if yuk_gps_on else None, yuk_ozet=yukseklik_ozet(yuk_durum['d'] or {}))
@@ -559,11 +597,13 @@ def main():
                                           if spoof_durum['kayik'] is not None else yuk_sari),
                                kamera=kamera_ozet(kamera.durum, kamera.kamera_goruldu))
                 ed = ekran.durum
+                # çelişkide harita GPS saldırısı çizmez ("son güvenilir konum" vb.: GPS yatayda doğru), ama Kalman
+                # satırı alarmda kalır (harita.kare celiski parametresi)
                 harita.kare(datetime.now(), son['armed'] == 1, spoof_durum['alarm'], jam_simdi,
                             ed.get('durum') == 'alarm', tur if (alarm and sebep is None) else None,
                             ed.get('baslik') if ed.get('durum') == 'alarm' else None,
                             son['voltaj'], son.get('batarya'), baglanti.flightmode,
-                            spoof_kalan=spoof_durum.get('kalan') if spoof_durum['alarm'] else None,
+                            spoof_kalan=spoof_durum.get('kalan') if spoof_durum['alarm'] else None, celiski=celiski,
                             spoof_kayik=spoof_durum['kayik'], spoof_kayik_v=spoof_durum.get('kayik_v') or 0.0)
 
         # Kontrol: her 10 saniyede bir defterin içini yaz (flush: log dosyasına hemen düşsün)

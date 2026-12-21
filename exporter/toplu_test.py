@@ -162,6 +162,7 @@ ALANLAR = [
     ('ucgen_mesafe', 'drone_alt_check_suspect', 'mesafe'),
     ('ucgen_belli_degil', 'drone_alt_check_suspect', 'belli_degil'),
     ('ucgen_mesafe_gecersiz', 'drone_alt_check_suspect', 'mesafe_gecersiz'),
+    ('kalman_celiski', 'drone_gps_spoofing_alt_conflict', None),       # 21 Aralık: Kalman (yükseklik) - üçgen (barometre)
 ]
 
 

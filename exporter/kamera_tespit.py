@@ -318,6 +318,10 @@ def gps_birlesik(kalman, kalman_kalan, kayik_m, kamera_d, bolum, yuk=None, yuk_o
         c_durum = 'normal (GPS ile kamera uyuşuyor)'
     if yuk is not None:
         y_durum = 'alarm: GPS yüksekliği şüpheli'
+    elif yuk_ozet and yuk_ozet.startswith(('ALARM', 'UYARI', 'BİLGİ')):
+        # üçgen başka bir sensörü gösteriyor (barometre / mesafe) ya da sarı: "normal" yazılmaz (21 Aralık düzeltmesi)
+        seviye, _, ad = yuk_ozet.partition(' (')
+        y_durum = {'ALARM': 'alarm', 'UYARI': 'sarı uyarı', 'BİLGİ': 'bilgi'}[seviye] + ': ' + ad.rstrip(')').lower()
     elif bolum.get('yuk'):
         y_durum = 'kapandı (sensörler yeniden uyuşuyor)'
     elif yuk_ozet and yuk_ozet.startswith('kapalı'):

@@ -115,7 +115,7 @@ body.operasyon .marka{color:var(--cyan)}
     <div class="not" id="d-sayac-not" hidden></div>
   </div>
   <dl class="satirlar">
-    <dt>Yerden yükseklik</dt><dd id="d-irtifa">–</dd>
+    <dt>Yerden yükseklik (ArduPilot)</dt><dd id="d-irtifa">–</dd>
     <dt>Uçuş modu</dt><dd id="d-mod">–</dd>
     <dt>Batarya</dt><dd id="d-batarya">–</dd>
     <dt>GPS</dt><dd id="d-gps">–</dd>
@@ -528,11 +528,13 @@ function panel(v, d, ana, hata) {
   // Simülasyonda GPS'in toplam (yatay + dikey) hatası bilinir; saldırı bitince ~0'a iner.
   const toplam = hata == null ? null : Math.hypot(hata, dikey ?? 0);
   const oz = v.olay_ozet, kalan = v.spoof_kalan_sn;
-  const duzeldi = !!(d.spoof && v.simulasyon && toplam != null && toplam <= 1.5);
+  const duzeldi = !!(d.spoof && !d.celiski && v.simulasyon && toplam != null && toplam <= 1.5);
   let sinif = "", metin = "NORMAL", baslik = "Uçuş normal", cumle = "Araç ve GPS birbiriyle uyumlu.";
   if (!ana) { sinif = "gri"; metin = "BEKLENİYOR"; baslik = "Araç verisi bekleniyor"; cumle = "Simülatör ve exporter çalışınca araç haritada görünür."; }
   else if (duzeldi) { sinif = "dikkat"; metin = "GPS DÜZELDİ"; baslik = "Saldırı bitti, GPS yeniden doğru";
     cumle = "Alarm, açıldığı andan en az " + KILIT_SN + " sn açık kalır (Prometheus ve Telegram görsün diye); GPS döndüğü için bundan fazla beklemez."; }
+  else if (d.celiski) { sinif = "alarm"; metin = "BAROMETRE ŞÜPHELİ"; baslik = "İrtifa değerine güvenme";
+    cumle = "Yükseklik üçgeni barometreyi gösteriyor; GPS ile mesafe sensörü uyuşuyor. Kalman'ın yükseklik alarmı barometreyi doğru kabul ettiği için GPS'i gösteriyor. Haritadaki yükseklik ArduPilot'un (barometre) tahmini."; }
   else if (d.spoof) { sinif = "alarm"; metin = "GPS SPOOFING"; baslik = "GPS konumuna güvenme";
     cumle = "GPS'in söylediği yer ile ivmeölçerin gördüğü hareket uyuşmuyor. Yeşil iğne, alarmdan hemen önceki son güvenilir konum."; }
   else if (d.kayik != null && d.kayik_v > 0) { sinif = "dikkat"; metin = "DİKKAT · GPS KAYIYOR"; baslik = "GPS kaymaya devam ediyor";

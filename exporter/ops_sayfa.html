@@ -207,7 +207,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--yazi);font:13px/
     </div>
   </div>
   <div class="kvs">
-    <div class="kv"><span>İrtifa</span><b class="mono" id="d-irt">—</b><small>evden yükseklik</small></div>
+    <div class="kv"><span>İrtifa</span><b class="mono" id="d-irt">—</b><small>evden yükseklik · ArduPilot (barometre)</small></div>
     <div class="kv"><span>Uydu</span><b class="mono" id="d-uydu">—</b><small id="d-fix">—</small></div>
     <div class="kv"><span>Kamera hızı</span><b class="mono yesil" id="d-kh">—</b><small id="d-ky">—</small></div>
     <div class="kv"><span>GPS hızı</span><b class="mono" id="d-gh">—</b><small id="d-gy">—</small></div>
@@ -628,7 +628,7 @@ function kanitIsle(K, HD) {
                                     : `Yükseklik üçgeni: ${YA.seviye === 'sari' && YK_SARI_AD[YA.karar] ? YK_SARI_AD[YA.karar].toLocaleLowerCase('tr-TR').replace('gps', 'GPS') : YK_OLAY[YA.karar]}`,
                                     YA.seviye === 'kirmizi' ? 'Telegram alarmı gider' : YA.seviye === 'sari' ? 'sarı uyarı; Telegram\'a gitmez' : 'bilgi; Telegram\'a gitmez');
   if (!YA && o.yk) { olay(R.yes, 'Yükseklik üçgeni alarmı bitti', 'üç sensör 3 sn boyunca uyuştu'); o.yka = {}; }
-  if (HD.spoof && !o.kal) olay(R.kir, 'Kalman: GPS tutarsız', 'GPS spoofing şüphesi');
+  if (HD.spoof && !o.kal) olay(R.kir, HD.celiski ? 'Kalman: yükseklik alarmı' : 'Kalman: GPS tutarsız', HD.celiski ? 'barometreyi doğru kabul eder; üçgen barometreyi gösteriyor' : 'GPS spoofing şüphesi');
   if (!HD.spoof && o.kal) olay(R.yes, 'Kalman alarmı kapandı', '');
   if (H.son_guvenilir && !o.sg) olay(R.yes, 'Son güvenilir konum işaretlendi', 'alarmdan 2 sn önceki GPS konumu');
   if (HD.jam && !o.jam) olay('#c48bff', 'Jamming şüphesi', `uydu ${H.uydu ?? '—'}`);
@@ -771,7 +771,7 @@ function sagH(K) {
   $('d-gh').style.color = K.alarm && K.karar === 'gps' ? '#ffb3aa' : '';
   // GPS konum kontrolu (Kalman)
   const HD = H.durum || {};
-  if (HD.spoof) { $('kal-d').textContent = 'ALARM'; $('kal-d').className = 'kirm'; $('kal-a').textContent = H.spoof_kalan_sn != null ? `yeni belirti olmazsa ${Math.ceil(H.spoof_kalan_sn)} sn sonra kapanır` : 'GPS konumu/hızı tahminle uyuşmuyor'; }
+  if (HD.spoof) { $('kal-d').textContent = 'ALARM'; $('kal-d').className = 'kirm'; $('kal-a').textContent = HD.celiski ? 'yükseklik: barometreyi doğru kabul eder; üçgen barometreyi gösteriyor' : (H.spoof_kalan_sn != null ? `yeni belirti olmazsa ${Math.ceil(H.spoof_kalan_sn)} sn sonra kapanır` : 'GPS konumu/hızı tahminle uyuşmuyor'); }
   else if (HD.kayik != null) { $('kal-d').textContent = 'DİKKAT'; $('kal-d').className = 'sar'; $('kal-a').textContent = `geri alınmamış GPS kayması ~${virgul(HD.kayik, 1)} m`; }
   else { $('kal-d').textContent = HD.armed ? 'NORMAL' : '—'; $('kal-d').className = HD.armed ? 'yesil' : 'gr'; $('kal-a').textContent = H.gps_hatasi_m != null ? `GPS hatası (simülasyonda bilinir): ${virgul(H.gps_hatasi_m, 1)} m` : ''; }
   if (HD.jam) { $('jam-d').textContent = 'ALARM'; $('jam-d').className = 'kirm'; } else { $('jam-d').textContent = HD.armed ? 'NORMAL' : '—'; $('jam-d').className = HD.armed ? 'yesil' : 'gr'; }
@@ -862,7 +862,7 @@ function ustCiz() {
   $('d-bag').textContent = H ? `${virgul(yas, 1)} sn` : '—';
   if (H) {
     const HD = H.durum || {}, K = H.kamera || {};
-    cip('c-gps', HD.spoof || HD.jam || (K.alarm && K.karar === 'gps') ? 'k' : (H.fix >= 3 ? 'y' : 'a'), `GPS · ${H.uydu ?? '—'} uydu`);
+    cip('c-gps', (HD.spoof && !HD.celiski) || HD.jam || (K.alarm && K.karar === 'gps') ? 'k' : (H.fix >= 3 ? 'y' : 'a'), `GPS · ${H.uydu ?? '—'} uydu`);
     cip('c-kam', K.izleniyor ? (K.alarm && K.karar === 'kamera' ? 'k' : 'y') : '', K.izleniyor ? 'Kamera · izleniyor' : 'Kamera · kapalı');
     cip('c-imu', K.izleniyor ? 'y' : '', K.izleniyor ? 'İvmeölçer · karşılaştırılıyor' : 'İvmeölçer');
     $('simrozet').hidden = !H.simulasyon;
@@ -890,7 +890,7 @@ function etiketleriCiz(alarm, ayri) {
   if (pR) {
     const k = H && H.simulasyon;
     eGercek.querySelector('b').textContent = k ? 'İHA-1 · gerçek konum' : 'İHA-1 · ArduPilot tahmini';
-    eGercek.querySelector('small').textContent = k ? `sadece simülasyonda bilinir · ${virgul(H.irtifa ?? 0, 1)} m` : `${virgul(H.irtifa ?? 0, 1)} m`;
+    eGercek.querySelector('small').textContent = k ? `yatay konum sadece simülasyonda bilinir · irtifa (ArduPilot) ${virgul(H.irtifa ?? 0, 1)} m` : `irtifa (ArduPilot) ${virgul(H.irtifa ?? 0, 1)} m`;
     svg.push(koseler(pR[0], pR[1], 80, 60, '#e8eef5'));
     const q = koy(eGercek, pR, 70, 46); svg.push(`<path d="M${pR[0] + 30 * OLCEK},${pR[1] + 24 * OLCEK}L${q[0]},${q[1] + 18 * OLCEK}" stroke="#e8eef5" stroke-opacity=".7"/>`);
     if (alarm) svg.push(`<circle cx="${pR[0]}" cy="${pR[1]}" r="${22 * OLCEK}" fill="none" stroke="${R.kir}" stroke-width="1.5"><animate attributeName="r" values="${22 * OLCEK};${58 * OLCEK}" dur="2.4s" repeatCount="indefinite"/><animate attributeName="opacity" values=".9;0" dur="2.4s" repeatCount="indefinite"/></circle>`);

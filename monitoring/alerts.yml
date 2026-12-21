@@ -31,8 +31,11 @@ groups:
           summary: '{{ reReplaceAll "motor" "Motor " $labels.tur }} arızası şüphesi ({{ $labels.drone_id }})'
           description: '{{ reReplaceAll "motor" "Motor " $labels.tur }}, diğer motorlardan ayrıldı. Model skoru {{ $value | printf "%.1f" }} (sınır 1.0).'
       # GPS spoofing: exporter'daki kendi Kalman filtremiz (exporter/spoof_tespit.py). Alarm açılınca 30 sn açık kalır.
+      # 21 Aralık: Kalman'ın yükseklik testi barometreyi doğru kabul eder; barometre bozulunca GPS'i suçlar. Üçgen son
+      # 30 sn içinde kırmızıda "barometre" dediyse ve Kalman'ın alarmı sadece yükseklikteyse exporter
+      # drone_gps_spoofing_alt_conflict = 1 yazar: bu mesaj gönderilmez, YukseklikBarometreSupheli gönderilir.
       - alert: GPSSpoofing
-        expr: drone_gps_spoofing_alarm == 1
+        expr: drone_gps_spoofing_alarm == 1 unless on(drone_id) drone_gps_spoofing_alt_conflict == 1
         for: 5s
         labels:
           severity: critical
