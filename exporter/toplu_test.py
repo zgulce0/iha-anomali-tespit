@@ -26,6 +26,7 @@ spoof_demo.py, manevra_ucus.py, otomatik_ucus.py KAPALI):
           tek_a   : GPS sicramasi 10 m, GPS yavas kayma 0,5 m/s, yukseklik sicramasi 10 m, motor 3 %85
           tek_b   : GPS tutarli kayma 1 m/s, yukseklik yavas kayma 0,5 m/s, mesafe sensoru 2 kati
           karisik : yavas kaymanin ustune sicrama, yatay + yukseklik birlikte, motor arizasi + GPS sicramasi
+          baro    : barometre 10 m dusuk (ani), barometre 0,5 m/s dusuge kayma (21 Aralik eklendi)
 
 Zamanlama: once 60 sn normal; her saldiri 30 sn (kaymalar 40 sn), sonra 90 sn normal (alarmlar kapansin).
 Saldirilarin sirasi her ucusta karistirilir (tohum olaylar dosyasina yazilir).
@@ -56,6 +57,13 @@ def gx(m):                        # GPS konumu m metre kuzeye (SITL ayarı derec
 GPS_SIFIR = [('SIM_GPS1_GLTCH_X', 0.0), ('SIM_GPS1_GLTCH_Y', 0.0), ('SIM_GPS1_GLTCH_Z', 0.0),
              ('SIM_GPS1_GLTV_X', 0.0), ('SIM_GPS1_GLTV_Y', 0.0)]
 MESAFE_NORMAL = [('SIM_SONAR_SCALE', 10.0)]
+
+
+def baro(m):                      # iki barometre de m metre (eksi: düşük okur -> otopilot yükselir). SITL'de 2 barometre var
+    return [('SIM_BARO_GLITCH', m), ('SIM_BAR2_GLITCH', m)]
+
+
+BARO_SIFIR = baro(0.0)            # SIM_BARO_DRIFT kullanılmaz: biriken kayma ayar 0'a dönünce sıfırlanmıyor
 MOTOR3 = [('SIM_ENGINE_MUL', 0.85), ('SIM_ENGINE_FAIL', 1 << 2)]    # motor 3, güç %85 (otomatik_ucus ile aynı sıra)
 MOTOR_GERI = [('SIM_ENGINE_FAIL', 0)]
 
@@ -79,8 +87,11 @@ SALDIRILAR = [
     ('karisik:kayma_ustune_sicrama', 40, gx(0.0), GPS_SIFIR, _kayma_ustune_sicrama),
     ('karisik:yatay_ve_yukseklik_10m', 30, gx(10.0) + [('SIM_GPS1_GLTCH_Z', 10.0)], GPS_SIFIR, None),
     ('karisik:motor3_ve_gps_sicrama', 30, MOTOR3 + gx(10.0), MOTOR_GERI + GPS_SIFIR, None),
+    # 21 Aralık: barometre arızası (saldırı değil; sensör arızası). Sadece düşük okutma: drone alçalmaz, yükselir.
+    ('baro:baro_sicrama_10m', 30, baro(-10.0), BARO_SIFIR, None),
+    ('baro:baro_kayma_0.5ms', 40, baro(0.0), BARO_SIFIR, lambda t: baro(-0.5 * t)),
 ]
-KUMELER = ('temiz', 'tek_a', 'tek_b', 'karisik')
+KUMELER = ('temiz', 'tek_a', 'tek_b', 'karisik', 'baro')
 
 
 class SaldiriPlani:
@@ -231,7 +242,7 @@ def main(argv=None):
     # manevra_ucus'u saldırı listesiyle çalıştır: arıza listesi yerine saldırılar, ArizaPlani yerine SaldiriPlani
     ou.ARIZALAR = SALDIRILAR
     ou.BASLANGIC_SN, ou.TOPARLANMA_SN = BASLANGIC_SN, TOPARLANMA_SN     # sadece süre tahmini yazısı için
-    ou.TEMIZLIK = ou.TEMIZLIK + GPS_SIFIR + MESAFE_NORMAL              # hata ya da Ctrl+C olsa bile sıfırlansın
+    ou.TEMIZLIK = ou.TEMIZLIK + GPS_SIFIR + MESAFE_NORMAL + BARO_SIFIR              # hata ya da Ctrl+C olsa bile sıfırlansın
     mu.ArizaPlani = SaldiriPlani
     mu.ucus = ucus
     if kume == 'temiz':

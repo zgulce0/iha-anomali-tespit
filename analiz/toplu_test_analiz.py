@@ -41,6 +41,9 @@ BEKLENEN = {
     'yatay_ve_yukseklik_10m': ([('', ['kalman', 'kamera', 'ucgen'])], 'gps'),
     # kural 2: motor + GPS karışıkta iki parça ayrı değerlendirilir
     'motor3_ve_gps_sicrama':  ([('ariza', ['model']), ('gps', ['kalman', 'kamera'])], 'gps'),
+    # 21 Aralık eki (kurallar dosyası, "Barometre arızası kümesi"): sadece üçgen beklenir, doğru kaynak barometre
+    'baro_sicrama_10m':       ([('', ['ucgen'])], 'baro'),
+    'baro_kayma_0.5ms':       ([('', ['ucgen'])], 'baro'),
 }
 
 

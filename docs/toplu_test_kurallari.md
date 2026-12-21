@@ -72,3 +72,30 @@ Jamming alarmı bu testte beklenmez; çıkarsa yanlış alarm sayılır.
 - Her saldırı türünden az deneme var (2 uçuş x 1); oranlar küçük örneklemden. Raporda deneme sayısı her oranın yanında yazılır.
 - Saldırı büyüklükleri tek (10 m, 0,5 m/sn, 1 m/sn); daha küçük saldırılar önceki testlerde ölçüldü (Kalman toplu testi,
   kamera kayıt testi, yükseklik üçgeni analizi).
+
+## Ek: barometre arızası kümesi (21 Aralık 2026, uçuşlardan önce yazıldı)
+
+Neden: Yükseklik üçgeninin asıl işi, ArduPilot'un yükseklik için kullandığı barometreyi denetlemek. Önceki 16 uçuşta
+barometre arızası yoktu (sadece kayıt üzerinde, 11 Aralık analizinde denenmişti). Barometre radyo sinyaliyle
+kandırılamaz; bu bir **arıza** testidir (sensör bozulması, basınç değişimi, tıkanma), saldırı değil.
+
+| Küme | İçerik |
+|---|---|
+| baro | Barometre 10 m düşük okur (ani, 30 sn) · barometre 0,5 m/sn hızla düşük okumaya kayar (40 sn, sonunda 20 m) |
+
+- `SIM_BARO_GLITCH` ve `SIM_BAR2_GLITCH` birlikte (SITL'de 2 barometre var). Yavaş kayma, GPS'teki gibi 0,5 sn'de bir
+  güncellenen GLITCH ile yapılır (`SIM_BARO_DRIFT` geri alınamadığı için kullanılmaz).
+- Sadece düşük okutma: otopilot kendini alçakta sanıp yükselir (drone alçalmaz).
+- 4 uçuş: 2 rüzgârsız, 2 `ruzgar=6`. Zamanlama ve sıra karıştırma diğer kümelerle aynı.
+
+Değerlendirme yukarıdaki kurallarla aynı, ek olarak:
+
+| Arıza | Beklenen dedektör | Doğru kaynak |
+|---|---|---|
+| baro_sicrama_10m, baro_kayma_0.5ms | yükseklik üçgeni | barometre |
+
+- Kalman, model, kamera ya da jamming bu pencerelerde alarm verirse yanlış alarm sayılır (kural 6).
+  Kalman alarmı ayrıca "yanlış sensörü suçladı" diye yazılır: Kalman'ın yükseklik dedektörü barometreyi doğru kabul eder.
+- Ek ölçüm (dedektör sonucu değil): drone'un gerçek yüksekliği (simülatör) arıza boyunca ne kadar değişti.
+- Önceki 16 uçuşun sonuçları bu ekle değişmez (ek sadece yeni saldırı adlarını tanımlar).
+- Sınır: iki barometre birlikte bozuluyor. Tek barometre bozulduğunda ArduPilot'un yedeğe geçip geçmediği denenmiyor.
