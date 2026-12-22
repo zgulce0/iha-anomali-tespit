@@ -1,105 +1,62 @@
+# 22 Aralık: bir saldırı ya da arıza = bir olay = bir Telegram mesajı.
+# Önceden her dedektörün (Kalman, yükseklik üçgeni, GPS-kamera, arıza modeli, jamming) kendi kuralı vardı; tek bir
+# saldırıyı iki dedektör görünce iki ayrı mesaj gidiyordu. Şimdi olay kararını exporter verir (exporter/olay.py,
+# ekranla aynı yerden): drone_olay{olay} olay sürüyor mu, drone_olay_kanit bu olayda görülen kanıtlar.
+# Burada olay başına tek kural var. Bekleme süreleri (Kalman 5 sn, üçgen 5 sn, kamera 10 sn, model 5 sn, jamming 5 sn)
+# exporter'da uygulanıyor; bu yüzden kurallarda 'for' yok. Başlık ve kanıt satırları açıklamaya metriklerden yazılır;
+# Alertmanager açıklama değişince yeni mesaj atmaz: her olay için 1 ALARM + 1 BİTTİ (monitoring/telegram.tmpl).
+# Dedektörlerin kendi metrikleri (drone_gps_spoofing_alarm, drone_alt_check_suspect, drone_flow_suspect,
+# drone_anomaly_type, drone_gps_jamming_alarm) Prometheus ve Grafana'da durmaya devam eder.
 groups:
   - name: iha-alarmlari
     rules:
+      - alert: GPSSaldirisiSuphesi
+        expr: drone_olay{olay="gps"} == 1
+        labels:
+          severity: critical
+          olay: gps
+        annotations:
+          baslik: '{{ range query (printf "drone_olay_baslik{olay=''gps'',drone_id=''%s''}" $labels.drone_id) }}{{ .Labels.baslik }}{{ end }}'
+          kanit: |-
+            {{ range query (printf "drone_olay_kanit{olay='gps',drone_id='%s'}" $labels.drone_id) | sortByLabel "sira" }}• {{ .Labels.metin }} · {{ .Labels.saat }}
+            {{ end }}
+          summary: "GPS saldırısı şüphesi ({{ $labels.drone_id }})"
+
+      - alert: SensorArizasiSuphesi
+        expr: drone_olay{olay="sensor"} == 1
+        labels:
+          severity: critical
+          olay: sensor
+        annotations:
+          baslik: '{{ range query (printf "drone_olay_baslik{olay=''sensor'',drone_id=''%s''}" $labels.drone_id) }}{{ .Labels.baslik }}{{ end }}'
+          kanit: |-
+            {{ range query (printf "drone_olay_kanit{olay='sensor',drone_id='%s'}" $labels.drone_id) | sortByLabel "sira" }}• {{ .Labels.metin }} · {{ .Labels.saat }}
+            {{ end }}
+          summary: "Sensör arızası şüphesi ({{ $labels.drone_id }})"
+
+      - alert: ArizaSuphesi
+        expr: drone_olay{olay="ariza"} == 1
+        labels:
+          severity: critical
+          olay: ariza
+        annotations:
+          baslik: '{{ range query (printf "drone_olay_baslik{olay=''ariza'',drone_id=''%s''}" $labels.drone_id) }}{{ .Labels.baslik }}{{ end }}'
+          kanit: |-
+            {{ range query (printf "drone_olay_kanit{olay='ariza',drone_id='%s'}" $labels.drone_id) | sortByLabel "sira" }}• {{ .Labels.metin }} · {{ .Labels.saat }}
+            {{ end }}
+          summary: "Motor ya da batarya arızası şüphesi ({{ $labels.drone_id }})"
+
       - alert: GPSJamming
-        expr: drone_gps_jamming_alarm == 1
-        for: 5s
+        expr: drone_olay{olay="gps_sinyali"} == 1
         labels:
           severity: critical
+          olay: gps_sinyali
         annotations:
+          baslik: '{{ range query (printf "drone_olay_baslik{olay=''gps_sinyali'',drone_id=''%s''}" $labels.drone_id) }}{{ .Labels.baslik }}{{ end }}'
+          kanit: |-
+            {{ range query (printf "drone_olay_kanit{olay='gps_sinyali',drone_id='%s'}" $labels.drone_id) | sortByLabel "sira" }}• {{ .Labels.metin }} · {{ .Labels.saat }}
+            {{ end }}
           summary: "GPS jamming şüphesi ({{ $labels.drone_id }})"
-          description: "Uydu sayısı düştü ya da fix kaybedildi."
-
-      # Model alarm verdiğinde exporter arıza türünü 'tur' etiketiyle yazar (batarya, motor1..motor4).
-      # Her tür ayrı alarm adı alır, Telegram mesajının başlığında arıza türü görünür.
-      # Çarpma (* ... drone_anomaly_score) değeri model skoruna çevirir; mesajda "skor" olarak görünür.
-      - alert: BataryaArizasi
-        expr: (drone_anomaly_type{tur="batarya"} == 1) * on(drone_id) group_left() drone_anomaly_score
-        for: 5s
-        labels:
-          severity: critical
-        annotations:
-          summary: "Batarya arızası şüphesi ({{ $labels.drone_id }})"
-          description: 'Voltaj ile akım arasındaki normal ilişki bozuldu. Model skoru {{ $value | printf "%.1f" }} (sınır 1.0).'
-
-      - alert: MotorArizasi
-        expr: (drone_anomaly_type{tur=~"motor[1-4]"} == 1) * on(drone_id) group_left() drone_anomaly_score
-        for: 5s
-        labels:
-          severity: critical
-        annotations:
-          summary: '{{ reReplaceAll "motor" "Motor " $labels.tur }} arızası şüphesi ({{ $labels.drone_id }})'
-          description: '{{ reReplaceAll "motor" "Motor " $labels.tur }}, diğer motorlardan ayrıldı. Model skoru {{ $value | printf "%.1f" }} (sınır 1.0).'
-      # GPS spoofing: exporter'daki kendi Kalman filtremiz (exporter/spoof_tespit.py). Alarm açılınca 30 sn açık kalır.
-      # 21 Aralık: Kalman'ın yükseklik testi barometreyi doğru kabul eder; barometre bozulunca GPS'i suçlar. Üçgen son
-      # 30 sn içinde kırmızıda "barometre" dediyse ve Kalman'ın alarmı sadece yükseklikteyse exporter
-      # drone_gps_spoofing_alt_conflict = 1 yazar: bu mesaj gönderilmez, YukseklikBarometreSupheli gönderilir.
-      - alert: GPSSpoofing
-        expr: drone_gps_spoofing_alarm == 1 unless on(drone_id) drone_gps_spoofing_alt_conflict == 1
-        for: 5s
-        labels:
-          severity: critical
-        annotations:
-          summary: "GPS spoofing şüphesi ({{ $labels.drone_id }})"
-          description: "GPS konumu, hızı ya da yüksekliği; ivmeölçer ve barometreyle çelişiyor. Araç sandığı yerde olmayabilir; konuma güvenme."
-
-      # GPS - kamera - ivmeölçer karşılaştırması (exporter/kamera_tespit.py). Sadece OPTIK=1 ile açılan sistemde.
-      # Karar ilk saniyelerde "belli değil"den "GPS şüpheli"ye dönebilir (ivmeölçer bayrağı biraz sonra gelir);
-      # for: 10s ile Telegram'a çoğunlukla yerleşmiş karar gider.
-      - alert: GPSKameraGPSSupheli
-        expr: drone_flow_suspect{karar="gps"} == 1
-        for: 10s
-        labels:
-          severity: critical
-        annotations:
-          summary: "GPS şüpheli: GPS hızı kamerayla uyuşmuyor ({{ $labels.drone_id }})"
-          description: "GPS'in söylediği hız değişimini ivmeölçer görmedi; kamera ivmeölçerle uyuşuyor. GPS hızına ve konumuna güvenme."
-      - alert: GPSKameraKameraSupheli
-        expr: drone_flow_suspect{karar="kamera"} == 1
-        for: 10s
-        labels:
-          severity: critical
-        annotations:
-          summary: "Kamera şüpheli: kamera hızı GPS ile uyuşmuyor ({{ $labels.drone_id }})"
-          description: "Kameranın söylediği hız değişimini ivmeölçer görmedi; GPS ivmeölçerle uyuşuyor. Kamera hız ölçümüne güvenme."
-      - alert: GPSKameraUyusmazligi
-        expr: drone_flow_suspect{karar="belirsiz"} == 1
-        for: 10s
-        labels:
-          severity: critical
-        annotations:
-          summary: "GPS ile kamera uyuşmuyor, kaynak belli değil ({{ $labels.drone_id }})"
-          description: "İvmeölçer hangisinin yanlış olduğunu ayırt edemedi. GPS ve kamera çelişiyor; ikisine de tek başına güvenme."
-
-      # Yükseklik üçgeni: GPS yüksekliği - barometre - mesafe sensörü (exporter/yukseklik_tespit.py). Sadece OPTIK=1.
-      # Sadece KIRMIZI (seviye 3) Telegram'a gider: sensör adı var VE 1/5/20 sn'lik değişim kontrollerinden biri aşmış.
-      # Sarı (seviye 2: kaynak belli değil, ya da fark yavaş oluşmuş / sadece mutlak seviye) ve bilgi (1) gitmez.
-      # Bir alarm sarıdan kırmızıya yükselirse kural o an başlar; alarm kırmızıdan sarıya inmez (tek bildirim).
-      # Karar zaten 0,3 sn sürünce açılıyor ve ani sıçramada tutuluyor; for: 5s kısa dalgalanmaları süzer.
-      - alert: YukseklikGPSSupheli
-        expr: drone_alt_check_suspect{karar="gps"} == 1 and on(drone_id) drone_alt_check_level == 3
-        for: 5s
-        labels:
-          severity: critical
-        annotations:
-          summary: "GPS yüksekliği şüpheli ({{ $labels.drone_id }})"
-          description: "GPS yüksekliği barometre ve mesafe sensöründen ayrıştı; barometre ile mesafe sensörü birbiriyle uyuşuyor."
-      - alert: YukseklikBarometreSupheli
-        expr: drone_alt_check_suspect{karar="baro"} == 1 and on(drone_id) drone_alt_check_level == 3
-        for: 5s
-        labels:
-          severity: critical
-        annotations:
-          summary: "Barometre şüpheli ({{ $labels.drone_id }})"
-          description: "Barometre yüksekliği GPS ve mesafe sensöründen ayrıştı; GPS ile mesafe sensörü birbiriyle uyuşuyor. ArduPilot yüksekliği barometreden alır."
-      - alert: YukseklikMesafeSupheli
-        expr: drone_alt_check_suspect{karar="mesafe"} == 1 and on(drone_id) drone_alt_check_level == 3
-        for: 5s
-        labels:
-          severity: critical
-        annotations:
-          summary: "Mesafe sensörü şüpheli ({{ $labels.drone_id }})"
-          description: "Mesafe sensörü GPS yüksekliği ve barometreden ayrıştı; GPS ile barometre birbiriyle uyuşuyor."
 
       # 22 Aralık: zincirin kendisi. Exporter çökerse ya da drone bağlantısı koparsa dedektörler susar ve önceden
       # Telegram'a hiçbir şey gitmiyordu. İkisi de sadece araç son 2 dk içinde havadaysa (> 1 m) çalar: sistemi
@@ -110,7 +67,10 @@ groups:
         for: 15s
         labels:
           severity: critical
+          olay: sistem
         annotations:
+          baslik: "İZLEME SİSTEMİ SORUNU"
+          kanit: "• Tespit programı (exporter) çalışmıyor; araç son 2 dk içinde havadaydı. Exporter açılana kadar hiçbir saldırı ve arıza tespit edilmez."
           summary: "Tespit programı (exporter) çalışmıyor"
           description: "Prometheus exporter'a ulaşamıyor; araç son 2 dk içinde havadaydı. Exporter açılana kadar hiçbir saldırı ve arıza tespit edilmez."
       - alert: DroneBaglantisiKoptu
@@ -118,6 +78,9 @@ groups:
         for: 10s
         labels:
           severity: critical
+          olay: sistem
         annotations:
+          baslik: "İZLEME SİSTEMİ SORUNU"
+          kanit: "• Exporter 5 sn'den uzun süredir drone'dan veri alamıyor; araç son 2 dk içinde havadaydı. Bu sırada tespit yapılamaz."
           summary: "Drone ile bağlantı koptu ({{ $labels.drone_id }})"
           description: "Exporter 5 sn'den uzun süredir drone'dan veri alamıyor; araç son 2 dk içinde havadaydı. Bu sırada tespit yapılamaz."

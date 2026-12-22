@@ -802,8 +802,8 @@ function kahramanCiz(d){
   // öneri
   let oEt = "NOT", oAna = "", oAlt = "", kul = null, raporKartta = false;
   const o = d.oneri;
-  if (k === "alarm" || k === "jamming"){ oEt = (o && o.et) || "ÖNERİ (BASİT KURAL)"; oAna = o ? o.metin : ""; oAlt = o ? o.alt : ""; if (o && o.kullanim_yuzde !== undefined) kul = o.kullanim_yuzde; }
-  else if (k === "normal" || k === "dikkat"){ oEt = (o && o.et) || "ÖNERİ"; oAna = o ? o.metin : "Bir şey yapmana gerek yok."; oAlt = o ? o.alt : ""; }
+  if (k === "alarm" || k === "jamming"){ oEt = (o && o.et) || "NOT"; oAna = o ? o.metin : ""; oAlt = o ? o.alt : ""; if (o && o.kullanim_yuzde !== undefined) kul = o.kullanim_yuzde; }
+  else if (k === "normal" || k === "dikkat"){ oEt = (o && o.et) || (k === "normal" ? "DURUM" : "NOT"); oAna = o ? o.metin : (k === "normal" ? "Bütün kontroller normal." : ""); oAlt = o ? o.alt : ""; }
   else if (k === "izlenemiyor"){
     if (u && !u.devam && d.sebep === "motorlar kapali"){
       oEt = "UÇUŞ BİTTİ"; oAna = "Olay raporu hazır."; oAlt = u.alarm_adet ? u.alarm_adet + " alarm, toplam " + sureYaz(u.alarm_toplam_sn) + "." : "Bu uçuşta alarm olmadı."; raporKartta = true;

@@ -5,7 +5,10 @@
      # 22 Aralık: group_by olmadan bütün alarmlar tek grupta toplanıyor, grup dakikada bir gönderiyordu.
      # Toplu testte 34 alarmın 13'ünün ALARM mesajı hiç gitmedi (25-55 sn süren alarm iki gönderimin arasına düştü),
      # BİTTİ mesajları tekrar etti. Bu iki satırla 7/7, 5 sn gecikme, her alarm için tek BİTTİ.
-     group_by: ['alertname', 'karar']
+     # 22 Aralık (2): gruplama alarm adına göre değil OLAYA göre. alerts.yml'deki her kuralın 'olay' etiketi var
+     # (gps, sensor, ariza, gps_sinyali, sistem). Aynı saldırıyı gören dedektörler (Kalman, yükseklik üçgeni,
+     # GPS-kamera) tek mesajda, her biri bir kanıt satırı olarak gelir.
+     group_by: ['drone_id', 'olay']
      group_wait: 5s
      group_interval: 10s
      repeat_interval: 1h

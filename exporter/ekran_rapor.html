@@ -287,7 +287,7 @@ function alarmKart(a, u){
   if (k.guven !== null && k.guven !== undefined){
     pay = '<div class="pay-satir"><div class="pay-ust"><span>Teşhis payı · ' + esc(k.guven_kaynak) + '</span><b>%' + sayi(k.guven * 100, 0) + '</b></div><div class="pay-iz"><div class="pay-dolgu" style="width:' + sinirla(k.guven * 100, 0, 100).toFixed(0) + '%"></div></div><span class="dipnot" style="margin:0">Alarm skorunun bu sinyalden gelen kısmı. Olasılık değildir.</span></div>';
   }
-  const oneri = k.oneri ? '<div class="oneri-kutu"><b>ÖNERİ (BASİT KURAL, DOĞRULANMADI)</b>' + esc(k.oneri.metin) + " " + esc(k.oneri.alt || "") + '</div>' : "";
+  const oneri = k.oneri ? '<div class="oneri-kutu"><b>NOT</b>' + esc(k.oneri.metin) + " " + esc(k.oneri.alt || "") + '</div>' : "";
   const uyari = gpsBagli ? '<div class="uyari">Bu sapma bir GPS alarmı sırasında başladı ve 5 saniyeden kısa sürdü. Araç GPS konumundaki değişikliğe göre kendini düzeltirken motorlar kısa bir ayar yaptı; arıza sayılmadı.</div>'
     : belirsiz ? '<div class="uyari">Model sapma gördü ama nedenini güvenle ayırt edemedi (iki kural ayrıştı ya da sapma çok küçük). Bu yüzden ekran bir neden iddia etmedi. Kısa süreli alarmlar çoğunlukla arıza geri alınırken değerlerin normale dönüş anıdır.</div>' : "";
   const tepe = a.tepe_skor !== null && a.tepe_skor !== undefined ? "tepe skor " + sayi(a.tepe_skor, 2) + "× (" + saatYaz(k0 + a.tepe_t, true) + ")" : "model skoru bu alarmı değerlendirmez";

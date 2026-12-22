@@ -251,14 +251,16 @@ class HaritaDurumu:
 
     # --- saniyede bir: alarm durumları ---
     def kare(self, saat, armed, spoof, jam, model, tur=None, baslik=None, voltaj=None, batarya=None, mod=None,
-             spoof_kalan=None, spoof_kayik=None, spoof_kayik_v=0.0, celiski=False):
+             spoof_kalan=None, spoof_kayik=None, spoof_kayik_v=0.0, celiski=False, kal_yuk=False):
         """saat: datetime. tur: arıza türü ('motor1'..'motor4', 'batarya') ya da None.
         spoof_kalan: spoofing alarmı açıksa, yeni belirti gelmezse kapanmasına kalan süre (sn).
         spoof_kayik: sarı uyarı: geri alınmamış GPS sıçraması ya da hesaplanan kayma (m), yoksa None.
         spoof_kayik_v: sarı uyarı bir hız notundan geliyorsa GPS'in kayma hızı (m/s), yoksa 0.
         celiski: Kalman'ın alarmı sadece yükseklikte ve üçgen barometreyi gösteriyor (exporter CELISKI_SN): Kalman
-        alarmı durumda kalır, ama harita bunu GPS saldırısı saymaz (iğne, "son güvenilir konum", olay özeti yok)."""
-        spoof_alarm, spoof = spoof, (spoof and not celiski)
+        alarmı durumda kalır, ama harita bunu GPS saldırısı saymaz (iğne, "son güvenilir konum", olay özeti yok).
+        kal_yuk: Kalman'ın alarmı sadece yükseklik testinden (22 Aralık): yatay konum sağlam, harita yatay GPS
+        saldırısı işaretlerini çizmez; ekranlar "GPS yüksekliği şüpheli" der."""
+        spoof_alarm, spoof = spoof, (spoof and not celiski and not kal_yuk)
         with self.kilit:
             an = self.simdi()
             o = self._onceki
@@ -284,8 +286,13 @@ class HaritaDurumu:
                 self.son_guvenilir = self._geriden_gps(an, GUVENILIR_GERI_SN)
             if model and not o['model']:
                 self._olay(saat, 'ariza', baslik or 'Arıza', konum)
-            self._onceki = {'spoof': spoof, 'jam': jam, 'model': model, 'armed': armed}
+            kal_yuk_simdi = bool(kal_yuk and spoof_alarm)
+            if kal_yuk_simdi and not o.get('kal_yuk') and not spoof:
+                # yükseklik alarmı: önceki yatay saldırıdan kalan "son güvenilir konum" bu olaya ait değil
+                self.son_guvenilir = None
+            self._onceki = {'spoof': spoof, 'jam': jam, 'model': model, 'armed': armed, 'kal_yuk': kal_yuk_simdi}
             self.durum = {'armed': armed, 'spoof': spoof_alarm, 'celiski': bool(celiski and spoof_alarm),
+                          'kal_yuk': bool(kal_yuk and spoof_alarm and not celiski),
                           'jam': jam, 'model': model, 'tur': tur,
                           'kayik': None if spoof_kayik is None else round(spoof_kayik, 1),
                           'kayik_v': round(spoof_kayik_v or 0.0, 2),

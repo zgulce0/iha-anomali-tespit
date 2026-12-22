@@ -70,6 +70,7 @@ Ekran ne olduğunu ve hangi bilgiye güvenilemeyeceğini söyler, kararı operat
 
 ## Bilinen sınırlar (raporda yazılacak)
 - 22 Aralık zorlama testinde bulunanlar ve yapılan düzeltmeler: `docs/zorlama_testi.md`
+- Telegram: bir saldırı = bir olay = bir mesaj (olay kararı exporter'da): `docs/olay_bildirimi.md`
 - Her şey simülasyonda; SITL'deki kamera ve ivmeölçer gerçek cihazlardan temiz
 - 0,1 m/s ve altındaki tutarlı GPS kayması çoğunlukla yakalanmıyor (0,2 m/s: optical flow ile ortanca 41 sn)
 - Yavaş saldırıda GPS mi kamera mı kandırıldı ayırt edilemiyor ("kaynak belli değil")

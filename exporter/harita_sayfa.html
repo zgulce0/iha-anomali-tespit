@@ -534,7 +534,9 @@ function panel(v, d, ana, hata) {
   else if (duzeldi) { sinif = "dikkat"; metin = "GPS DÜZELDİ"; baslik = "Saldırı bitti, GPS yeniden doğru";
     cumle = "Alarm, açıldığı andan en az " + KILIT_SN + " sn açık kalır (Prometheus ve Telegram görsün diye); GPS döndüğü için bundan fazla beklemez."; }
   else if (d.celiski) { sinif = "alarm"; metin = "BAROMETRE ŞÜPHELİ"; baslik = "İrtifa değerine güvenme";
-    cumle = "Yükseklik üçgeni barometreyi gösteriyor; GPS ile mesafe sensörü uyuşuyor. Kalman'ın yükseklik alarmı barometreyi doğru kabul ettiği için GPS'i gösteriyor. Haritadaki yükseklik ArduPilot'un (barometre) tahmini."; }
+    cumle = "Yükseklik üçgeni barometreyi gösteriyor; GPS ile mesafe sensörü uyuşuyor. Kalman da GPS yüksekliği ile barometrenin uyuşmadığını görüyor. Haritadaki yükseklik ArduPilot'un (barometre) tahmini."; }
+  else if (d.kal_yuk) { sinif = "alarm"; metin = "GPS YÜKSEKLİĞİ ŞÜPHELİ"; baslik = "GPS yüksekliğine güvenme";
+    cumle = "GPS'in bildirdiği yükseklik barometre ve ivmeölçerle uyuşmuyor; yatay konum tutarlı. Haritadaki yükseklik ArduPilot'un (barometre) tahmini."; }
   else if (d.spoof) { sinif = "alarm"; metin = "GPS SPOOFING"; baslik = "GPS konumuna güvenme";
     cumle = "GPS'in söylediği yer ile ivmeölçerin gördüğü hareket uyuşmuyor. Yeşil iğne, alarmdan hemen önceki son güvenilir konum."; }
   else if (d.kayik != null && d.kayik_v > 0) { sinif = "dikkat"; metin = "DİKKAT · GPS KAYIYOR"; baslik = "GPS kaymaya devam ediyor";

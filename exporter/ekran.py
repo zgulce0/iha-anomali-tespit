@@ -385,7 +385,7 @@ class EkranDurumu:
                          'alt': 'Koşullar sağlanınca izleme kendiliğinden başlar.'}
             else:
                 durum, baslik, cumle = 'normal', aciklama['baslik'], aciklama['cumle']
-                oneri = {'metin': 'Bir şey yapmana gerek yok.',
+                oneri = {'et': 'DURUM', 'metin': 'Bütün kontroller normal.',
                          'alt': 'Koşullar bozulursa ekran kendiliğinden uyarır.'}
             if not alarm or gecici:
                 self.alarm_baslangic = None

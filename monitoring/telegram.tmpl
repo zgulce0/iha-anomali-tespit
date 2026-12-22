@@ -2,9 +2,16 @@
   Telegram mesaj sablonu. alertmanager.yml icindeki telegram_configs bunu
   message: '{{ template "iha.telegram" . }}' satiriyla kullanir.
   Saatler Turkiye saatidir (konteyner UTC calisir, +3 saat eklenir).
+
+  22 Aralik: bir olay = bir mesaj. Olay karari exporter'da (exporter/olay.py), alerts.yml'de olay basina tek kural.
+  Baslik ve kanit satirlari kuralin aciklamasindan (annotations.baslik, annotations.kanit) gelir. Alertmanager
+  aciklama degisince yeni mesaj atmaz: her olay icin bir ALARM, bir BITTI. BITTI mesajindaki kanitlar o olayda
+  gorulen kanitlarin tamamidir.
 */}}
-{{ define "iha.telegram" }}{{ range .Alerts }}{{ if eq .Status "firing" }}🔴 <b>ALARM</b>{{ else }}✅ <b>BİTTİ</b>{{ end }} · {{ .Annotations.summary }}
-{{ if eq .Status "firing" }}{{ .Annotations.description }}
-{{ end }}🕒 Başladı: {{ (.StartsAt.Add 10800000000000).Format "15:04:05" }}{{ if eq .Status "resolved" }} · Bitti: {{ (.EndsAt.Add 10800000000000).Format "15:04:05" }}{{ end }}
-🖥 Operatör ekranı: http://localhost:8088
-{{ end }}{{ end }}
+{{ define "iha.telegram" }}{{ range .Alerts }}{{ if eq .Status "firing" }}🔴 <b>{{ or .Annotations.baslik .Annotations.summary }}</b>{{ if .Labels.drone_id }} ({{ .Labels.drone_id }}){{ end }}
+Kanıtlar (dedektör · alarmın başladığı saat):
+{{ .Annotations.kanit }}{{ else }}✅ <b>BİTTİ · {{ or .Annotations.baslik .Annotations.summary }}</b>{{ if .Labels.drone_id }} ({{ .Labels.drone_id }}){{ end }}
+Bitiş: {{ (.EndsAt.Add 10800000000000).Format "15:04:05" }}
+Bu olayda görülen kanıtlar:
+{{ .Annotations.kanit }}{{ end }}{{ end }}🖥 Operatör ekranı: http://localhost:8088
+{{ end }}

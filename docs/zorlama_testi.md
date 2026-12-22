@@ -38,6 +38,8 @@ sensör. Barometre uçuşunda Telegram yerine geçen alıcıya sadece "Barometre
 | BİTTİ bildirimi | aynı alarm için 8 kereye kadar | her alarm için 1 |
 
 Neden: 25-55 sn süren bir alarm, dakikalık iki gönderimin arasına düşünce gönderim anında zaten bitmiş oluyor.
+
+(Aynı gün sonra: gruplama `['drone_id', 'olay']` oldu ve Telegram kuralları olay başına teke indi; bkz. `docs/olay_bildirimi.md`.)
 Ayrı bir denemede (aynı alarm dizisi, üç ayar) eski ayarla 6 alarmdan 1'i, yeni ayarla 6'sı da 5 sn'de gitti.
 
 ## 4. Yapılan düzeltmeler (22 Aralık)

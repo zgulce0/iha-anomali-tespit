@@ -298,8 +298,12 @@ def gps_birlesik(kalman, kalman_kalan, kayik_m, kamera_d, bolum, yuk=None, yuk_o
     kam = kamera_aciklama(kamera_d) if kam_on else None
     karar = kamera_d.get('karar') if kam_on else None
     # her kontrolün o anki durumu (operatör ikisini ayrı satırda görür)
+    # 22 Aralık: satırlar neyi ölçtüklerini söyler; normal sonuç da bir bulgu olarak yazılır (dışarıdan bakan
+    # biri "üçgen normal" ile "Kalman alarm"ı çelişki sanmasın: biri yüksekliğe, diğeri konuma bakıyor)
+    kal_yuk = kalman is not None and 'yükseklik' in kalman['baslik']
+    yuk_saglam = (yuk is None and bool(yuk_ozet) and yuk_ozet.startswith('izleniyor'))
     if kalman is not None:
-        k_durum = 'alarm' + (' (yükseklik)' if 'yükseklik' in kalman['baslik'] else '')
+        k_durum = 'alarm: ' + kalman['kisa']          # ör. "GPS konumu sıçradı", "GPS yüksekliği barometreyle çelişiyor"
         if kalman_kalan is not None:
             k_durum += f", yeni belirti olmazsa {kalman_kalan:.0f} sn sonra kapanır"
     elif kayik_m is not None:
@@ -307,15 +311,16 @@ def gps_birlesik(kalman, kalman_kalan, kayik_m, kamera_d, bolum, yuk=None, yuk_o
     elif bolum.get('kal'):
         k_durum = 'kapandı (yeni belirti görmedi)'
     else:
-        k_durum = 'alarm vermedi'
+        k_durum = 'GPS konumu, hızı ve yüksekliği ivmeölçerle tutarlı'
     if kam_on:
-        c_durum = 'alarm: ' + KARAR_KISA[karar]
+        c_durum = 'alarm: GPS hızı kamera ile uyuşmuyor (' + KARAR_KISA[karar] + ')'
     elif not kamera_d.get('izleniyor'):
         c_durum = f"kapalı ({kamera_d.get('sebep')})"
     elif bolum.get('kam'):
         c_durum = 'kapandı (GPS ile kamera yeniden uyuşuyor)'
     else:
-        c_durum = 'normal (GPS ile kamera uyuşuyor)'
+        c_durum = 'GPS hızı kamera ile uyuşuyor' + (' (bu kontrol hızı karşılaştırır; konumdaki sıçrama ya da kaymayı '
+                                                    'görmez)' if (kalman is not None and not kal_yuk) else '')
     if yuk is not None:
         y_durum = 'alarm: GPS yüksekliği şüpheli'
     elif yuk_ozet and yuk_ozet.startswith(('ALARM', 'UYARI', 'BİLGİ')):
@@ -323,11 +328,12 @@ def gps_birlesik(kalman, kalman_kalan, kayik_m, kamera_d, bolum, yuk=None, yuk_o
         seviye, _, ad = yuk_ozet.partition(' (')
         y_durum = {'ALARM': 'alarm', 'UYARI': 'sarı uyarı', 'BİLGİ': 'bilgi'}[seviye] + ': ' + ad.rstrip(')').lower()
     elif bolum.get('yuk'):
-        y_durum = 'kapandı (sensörler yeniden uyuşuyor)'
+        y_durum = ('kapandı: GPS yüksekliği yeniden uyuşuyor; olay Kalman kapanınca biter' if kal_yuk
+                   else 'kapandı (sensörler yeniden uyuşuyor)')
     elif yuk_ozet and yuk_ozet.startswith('kapalı'):
         y_durum = yuk_ozet
     else:
-        y_durum = 'normal (üç sensör uyuşuyor)'
+        y_durum = 'yükseklik sağlam: GPS, barometre ve mesafe sensörü uyuşuyor'
     kontroller = [['KALMAN', k_durum], ['KAMERA KONTROLÜ', c_durum], ['YÜKSEKLİK ÜÇGENİ', y_durum]]
     # alarmda olan kontrol(ler) önce (ekranda ilk çip vurgulu gösterilir)
     kontroller.sort(key=lambda r: not r[1].startswith('alarm'))
@@ -335,12 +341,15 @@ def gps_birlesik(kalman, kalman_kalan, kayik_m, kamera_d, bolum, yuk=None, yuk_o
     gps_basligi = kalman is not None or karar == 'gps' or yuk is not None
     if gps_basligi and kalman is None and not kam_on:
         # sadece yükseklik üçgeni alarmda
-        sozluk = {'tur': 'yukseklik', 'baslik': 'GPS şüpheli', 'cumle': yuk['cumle'], 'kisa': yuk['kisa'],
+        sozluk = {'tur': 'yukseklik', 'baslik': 'GPS şüpheli · yükseklik', 'cumle': yuk['cumle'], 'kisa': yuk['kisa'],
                   'oneri': {'et': 'NOT', 'metin': 'Barometre ile mesafe sensörü birbiriyle uyuşuyor.',
                             'alt': 'ArduPilot yüksekliği barometreden alıyor (EK3_SRC1_POSZ = 1). '
                                    'Üç sensör yeniden uyuşunca alarm kalkar.'},
                   'anons': 'GPS şüpheli. GPS yüksekliği diğer iki sensörle uyuşmuyor.'}
     elif gps_basligi:
+        yatay = (kalman is not None and not kal_yuk) or karar == 'gps'
+        dikey = kal_yuk or yuk is not None
+        alt_baslik = ' · konum ve yükseklik' if (yatay and dikey) else ' · yükseklik' if dikey else ' · yatay konum'
         if kalman is not None and kam_on:
             cumle = f"İki kontrol de alarmda. Kalman: {kalman['kisa']}. Kamera kontrolü: {kam['cumle']}"
         elif kalman is not None:
@@ -350,12 +359,17 @@ def gps_birlesik(kalman, kalman_kalan, kayik_m, kamera_d, bolum, yuk=None, yuk_o
                                     'şüpheli buluyor.' if bolum.get('kal') else '')
         celiski = karar == 'kamera'      # Kalman GPS diyor, kamera kontrolü kamerayı şüpheli buluyor (seyrek)
         sozluk = {'tur': 'spoofing' if kalman is not None else 'gps_kamera',
-                  'baslik': 'GPS şüpheli (kamera kontrolü çelişiyor)' if celiski else 'GPS şüpheli', 'cumle': cumle,
+                  'baslik': 'GPS şüpheli (kamera kontrolü çelişiyor)' if celiski else 'GPS şüpheli' + alt_baslik,
+                  'cumle': cumle,
                   'kisa': (kalman or kam)['kisa'],
                   'oneri': ({'metin': 'GPS ve kamera çelişiyor; ikisine de tek başına güvenme.',
                              'alt': 'İki kontrol de normale dönünce alarm kalkar.'} if celiski else
-                            {'metin': 'GPS hızına ve konumuna güvenme.',
-                             'alt': 'İki kontrol de normale dönünce alarm kalkar.'}),
+                            {'metin': ('GPS yüksekliğine güvenme; yatay konum tutarlı.' if not yatay else
+                                       'GPS konumuna ve yüksekliğine güvenme.' if dikey else
+                                       'GPS ' + ('konumuna ve hızına' if (karar == 'gps' or 'hızı' in (kalman or {}).get('kisa', ''))
+                                                 else 'konumuna') + ' güvenme'
+                                       + ('; GPS yüksekliği sağlam.' if yuk_saglam else '.')),
+                             'alt': 'Kontroller normale dönünce alarm kalkar.'}),
                   'anons': 'GPS şüpheli. GPS hızına ve konumuna güvenme.'}
     else:
         sozluk = dict(kam)

@@ -175,7 +175,7 @@ class Aciklayici:
             sonuc.update(self._batarya(x, d, r, mi, vi, ai))
             sonuc['guven'], sonuc['guven_kaynak'] = batarya_pay, 'Voltaj + akım'
             # Karar ve tepki (in, eve dön) 2. dönemin işi: ekran ne yapılacağını söylemez, ne olduğunu söyler.
-            sonuc['oneri'] = {'metin': 'Batarya sorunu olabilir; uçuşu dikkatle izle.',
+            sonuc['oneri'] = {'metin': 'Batarya sorunu olabilir.',
                               'alt': f"Voltaj {_sayi(x[vi], 2)} V ve akım {_sayi(x[ai], 1)} A normal bandın dışında."}
             sonuc['anons'] = 'Batarya sorunu şüphesi.'
         elif secim[0] == 'motor':
@@ -187,7 +187,7 @@ class Aciklayici:
                 alt = f"Motor {n} PWM kullanımı %{_sayi(kul)}. %100'e kadar %{_sayi(max(0.0, 100.0 - kul))} pay kaldı."
             else:
                 alt = f"Motor {n} PWM değeri normalden düşük."
-            sonuc['oneri'] = {'metin': f'Motor {n} arızalı olabilir; uçuşu dikkatle izle.', 'alt': alt, 'kullanim_yuzde': kul}
+            sonuc['oneri'] = {'metin': f'Motor {n} arızalı olabilir.', 'alt': alt, 'kullanim_yuzde': kul}
             sonuc['anons'] = f"Motor {n} arızası şüphesi."
         else:
             ilk = sorted(range(len(pay)), key=lambda i: -pay[i])[:3]
@@ -197,7 +197,7 @@ class Aciklayici:
                           'baslik': 'Anomali var, neden ayırt edilemedi',
                           'cumle': f"Birden fazla sinyal normalden saptı: {liste}.",
                           'kisa': liste,
-                          'oneri': {'metin': 'Anomali var, nedeni belli değil; uçuşu dikkatle izle.',
+                          'oneri': {'metin': 'Anomali var, nedeni belli değil.',
                                     'alt': 'Model sapma görüyor ama nedenini güvenle ayırt edemiyor.'},
                           'anons': 'Anomali var, neden belirsiz.'})
         return sonuc
