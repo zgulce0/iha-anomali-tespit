@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simülasyon Kontrol Paneli</title>
+<style>
+:root{--zemin:#0b0f14;--kutu:#121922;--kutu2:#17202b;--cizgi:#243140;--yazi:#e6edf3;--yazi2:#93a4b5;--sari:#ffb84d;
+  --kir:#ff5b4f;--yes:#3ddc97;--gri:#5b6b7b;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html{font-size:clamp(13px,min(1.12vw,2.05vh),26px)}
+html,body{height:100%}
+body{display:flex;flex-direction:column;margin:0;background:var(--zemin);color:var(--yazi);font:0.875rem/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:1.125rem 1.375rem}
+header{display:flex;align-items:center;gap:1rem;flex-wrap:wrap;border-bottom:1px solid var(--cizgi);padding-bottom:0.875rem}
+h1{font-size:1.125rem;letter-spacing:.12em;margin:0;font-weight:700}
+.rozet{border:1px solid var(--sari);color:var(--sari);font:600 0.6875rem var(--mono);letter-spacing:.14em;padding:0.1875rem 0.5625rem;border-radius:0.1875rem}
+.uyari{color:var(--yazi2);font-size:0.7812rem;max-width:32.5rem}
+.sag{margin-left:auto;display:flex;gap:1.125rem;align-items:center;font:0.7812rem var(--mono);color:var(--yazi2)}
+.sag b{color:var(--yazi);font-weight:600}
+.lamba{display:inline-block;width:0.5625rem;height:0.5625rem;border-radius:50%;background:var(--gri);margin-right:0.375rem;vertical-align:1px}
+.lamba.yes{background:var(--yes);box-shadow:0 0 0.5rem var(--yes)}.lamba.kir{background:var(--kir);box-shadow:0 0 0.5rem var(--kir)}
+.ucus{display:flex;gap:0.625rem;align-items:center;flex-wrap:wrap;margin:1rem 0 0.375rem}
+button{background:var(--kutu2);color:var(--yazi);border:1px solid var(--cizgi);border-radius:0.375rem;padding:0.5625rem 0.9375rem;font:600 0.8125rem system-ui;cursor:pointer;letter-spacing:.04em}
+button:hover{border-color:#3b5066}button.secili{border-color:var(--yesil,#3ddc97);color:#9ff0cf}
+button.geri{border-color:#6b2a26;color:#ffb3aa;margin-left:auto}
+.bolum{color:var(--yazi2);font:600 0.6875rem var(--mono);letter-spacing:.14em;margin-right:0.25rem}
+#mesaj{font:0.7812rem var(--mono);color:var(--yazi2);min-height:1.25rem;margin:0.25rem 0 0.875rem}
+.izgara{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:0.875rem;flex:1;min-height:0}
+@media (max-width:68.75rem){.izgara{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:43.75rem){.izgara{grid-template-columns:1fr}}
+.kart{align-content:space-between;background:var(--kutu);border:1px solid var(--cizgi);border-radius:0.625rem;padding:1rem 1rem 0.875rem;display:grid;grid-template-columns:1fr auto;gap:0.375rem 0.875rem;position:relative;transition:border-color .2s,box-shadow .2s}
+.kart.acik{border-color:#7a2b25;box-shadow:inset 0 0 0 1px #7a2b25,0 0 1.5rem rgba(255,91,79,.12)}
+.ust{display:flex;align-items:center;gap:0.625rem}
+.tus{font:700 0.8125rem var(--mono);border:1px solid var(--cizgi);border-radius:0.3125rem;width:1.625rem;height:1.625rem;display:grid;place-items:center;color:var(--yazi2);background:var(--kutu2)}
+.kart.acik .tus{color:#ffc2ba;border-color:#7a2b25}
+.baslik{font-size:1rem;font-weight:650}
+.alt{color:var(--yazi2);font-size:0.7812rem;grid-column:1}
+.bekle{grid-column:1;border-top:1px dashed var(--cizgi);padding-top:0.5rem;margin-top:0.25rem;font-size:0.75rem;color:var(--yazi2)}
+.bekle b{color:#c5d2de;font-weight:600;letter-spacing:.06em;font-size:0.6562rem;margin-right:0.375rem}
+.durum{font:600 0.6875rem var(--mono);letter-spacing:.1em;color:var(--yazi2)}
+.kart.acik .durum{color:#ff8a80}
+/* şalter: yukarı = kapalı, aşağı = açık (arıza verildi) */
+.salter{grid-row:1/4;align-self:center;grid-column:2;width:4.2rem;height:6.2rem;border-radius:0.625rem;background:linear-gradient(#0e141b,#1a2430);border:1px solid #2c3a4a;position:relative;cursor:pointer;padding:0}
+.salter::before{content:"";position:absolute;left:50%;top:0.75rem;bottom:0.75rem;width:0.5rem;margin-left:-0.25rem;border-radius:0.25rem;background:#05080b;box-shadow:inset 0 1px 0.1875rem #000}
+.kol{position:absolute;left:0.6rem;right:0.6rem;height:2.3rem;top:0.75rem;border-radius:0.4375rem;background:linear-gradient(#d9e1ea,#8b98a6);box-shadow:0 0.1875rem 0.375rem rgba(0,0,0,.6),inset 0 1px 0 #fff;transition:top .18s cubic-bezier(.3,1.4,.6,1),background .2s}
+.kart.acik .kol{top:3.15rem;background:linear-gradient(#ff8a80,#c5372d);box-shadow:0 0.1875rem 0.5rem rgba(255,91,79,.45),inset 0 1px 0 #ffd2cc}
+.salter-et{position:absolute;left:0;right:0;font:700 0.5312rem var(--mono);letter-spacing:.12em;text-align:center;color:#56677a}
+.salter-et.u{top:0.12rem}.salter-et.a{bottom:0.12rem}
+.kart.bekliyor .kol{opacity:.6}
+.alt-not{margin-top:1.125rem;color:var(--yazi2);font-size:0.75rem;border-top:1px solid var(--cizgi);padding-top:0.75rem}
+
+@media (max-width:1100px){.izgara{grid-auto-rows:auto}html,body{height:auto}}
+.baslik{font-size:1.15rem}
+</style>
+</head>
+<body>
+<header>
+  <h1>SİMÜLASYON KONTROL PANELİ</h1><span class="rozet">SADECE SİMÜLASYON</span>
+  <span class="uyari">Bu panel saldırganı ve arızayı temsil eder; izleme sisteminin parçası değildir. Operatör ekranları
+  panelden habersizdir, olanı kendi dedektörleriyle bulur.</span>
+  <div class="sag">
+    <span><span class="lamba" id="l-bag"></span><b id="d-bag">bağlanıyor</b></span>
+    <span>mod <b id="d-mod">–</b></span><span>irtifa <b id="d-irt">–</b></span><span>uydu <b id="d-uydu">–</b></span>
+  </div>
+</header>
+<div class="ucus">
+  <span class="bolum">UÇUŞ</span>
+  <button id="b-kalkis">KALKIŞ</button>
+  <span class="bolum" style="margin-left:10px">ROTA</span>
+  <button data-rota="kare">KARE</button><button data-rota="duz">DÜZ GİDİŞ-DÖNÜŞ</button><button data-rota="bekle">YERİNDE BEKLE</button>
+  <button id="b-inis">İNİŞ</button>
+  <button class="geri" id="b-geri">HEPSİNİ GERİ AL · 0</button>
+</div>
+<div id="mesaj"></div>
+<div class="izgara" id="izgara"></div>
+<div class="alt-not">Klavye: 1–9 şalteri aç/kapa, 0 hepsini geri al. Şalter, simülatör ayarı onaylayınca iner.
+Aynı anda birden fazla şalter açılabilir (karışık saldırı). Panel kapanırken açık şalterlerin hepsi geri alınır.</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let D = null;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+async function gonder(yol, veri) {
+  try {
+    const r = await fetch(yol, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(veri)});
+    D = await r.json(); ciz();
+  } catch (e) { $("mesaj").textContent = "Panel sunucusuna ulaşılamadı."; }
+}
+function kurKartlar() {
+  $("izgara").innerHTML = D.salterler.map((s) => `
+    <div class="kart" id="k-${s.ad}">
+      <div class="ust"><span class="tus">${esc(s.tus)}</span><span class="baslik">${esc(s.baslik)}</span></div>
+      <button class="salter" aria-label="${esc(s.baslik)}" data-ad="${s.ad}"><span class="salter-et u">KAPALI</span><span class="kol"></span><span class="salter-et a">AÇIK</span></button>
+      <div class="alt">${esc(s.alt)}<div class="durum" id="d-${s.ad}"></div></div>
+      <div class="bekle"><b>BEKLENEN</b>${esc(s.bekle)}</div>
+    </div>`).join("");
+  document.querySelectorAll(".salter").forEach((b) => b.onclick = () => cevir(b.dataset.ad));
+}
+function cevir(ad) {
+  const s = D && D.salterler.find((x) => x.ad === ad);
+  if (s) gonder("/salter", {ad, acik: !s.acik});
+}
+function ciz() {
+  if (!D) return;
+  if (!$("izgara").children.length) kurKartlar();
+  const d = D.drone;
+  $("l-bag").className = "lamba " + (d.bagli ? "yes" : "kir");
+  $("d-bag").textContent = d.bagli ? (d.armed ? "bağlı · motorlar çalışıyor" : "bağlı · yerde") : "simülatör yok";
+  $("d-mod").textContent = d.mod || "–";
+  $("d-irt").textContent = d.irtifa == null ? "–" : d.irtifa.toFixed(1).replace(".", ",") + " m";
+  $("d-uydu").textContent = d.uydu ?? "–";
+  $("mesaj").textContent = D.mesaj || "";
+  document.querySelectorAll("[data-rota]").forEach((b) => b.classList.toggle("secili", b.dataset.rota === D.rota));
+  for (const s of D.salterler) {
+    const k = $("k-" + s.ad);
+    k.classList.toggle("acik", s.acik);
+    k.classList.toggle("bekliyor", s.onay_bekliyor);
+    $("d-" + s.ad).textContent = s.onay_bekliyor ? "simülatör onayı bekleniyor…"
+      : s.acik ? `AÇIK · ${s.sure_sn} sn${s.ek ? " · " + s.ek : ""}` : "";
+  }
+}
+async function yenile() {
+  try { const r = await fetch("/durum", {cache: "no-store"}); D = await r.json(); ciz(); }
+  catch (e) { $("l-bag").className = "lamba kir"; $("d-bag").textContent = "panel sunucusu yok"; }
+}
+$("b-kalkis").onclick = () => gonder("/komut", {komut: "kalkis"});
+$("b-inis").onclick = () => gonder("/komut", {komut: "inis"});
+$("b-geri").onclick = () => gonder("/komut", {komut: "geri_al"});
+document.querySelectorAll("[data-rota]").forEach((b) => b.onclick = () => gonder("/komut", {komut: b.dataset.rota}));
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "0") { gonder("/komut", {komut: "geri_al"}); return; }
+  const s = D && D.salterler.find((x) => x.tus === e.key);
+  if (s) cevir(s.ad);
+});
+yenile(); setInterval(yenile, 500);
+</script>
+</body>
+</html>

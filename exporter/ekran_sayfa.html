@@ -84,6 +84,8 @@ body[data-durum="alarm"] .ikon .dalga,body[data-durum="jamming"] .ikon .dalga{di
 .alt-bilgi{font-family:var(--mono);font-size:14px;color:var(--yazi2)}
 h1{margin:0;font-size:clamp(30px,4.2vw,52px);line-height:1.05;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
 .cumle{margin:0;font-size:19px;line-height:1.5;color:var(--yazi2);max-width:62ch}
+.sim-bilgi{margin:8px 0 0;font-size:15px;color:var(--yazi2);font-family:ui-monospace,monospace}
+.ayni-anda{margin:8px 0 0;font-size:16px;font-weight:600;color:var(--kirmizi, #ff6b5e);letter-spacing:.02em}
 .ek{font-size:16px;font-weight:600;color:var(--kirmizi-yazi)}
 .pay{display:flex;flex-direction:column;gap:7px;max-width:560px}
 .pay-ust{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
@@ -365,6 +367,8 @@ body.pano td{padding:8px 10px}
         <div class="etiket-satir"><span class="etiket" id="etiket">DURUM</span><span class="alt-bilgi" id="altBilgi"></span></div>
         <h1 id="baslik" aria-live="polite">Bağlanılıyor…</h1>
         <p class="cumle" id="cumle"></p>
+        <p class="ayni-anda" id="ayniAnda" hidden></p>
+        <p class="sim-bilgi" id="simBilgi" hidden></p>
         <div class="ek" id="ek" hidden></div>
         </div>
         <div class="m-sag">
@@ -795,6 +799,10 @@ function kahramanCiz(d){
   metinYaz($("altBilgi"), alt);
   metinYaz($("baslik"), d.baslik || "");
   metinYaz($("cumle"), d.cumle || "");
+  const ayni = (d.ayni_anda || []).filter(Boolean);
+  $("ayniAnda").hidden = !ayni.length;
+  $("ayniAnda").textContent = ayni.length ? "AYNI ANDA: " + ayni.join(" · ") : "";
+  $("simBilgi").hidden = !d.sim_bilgi; $("simBilgi").textContent = d.sim_bilgi || "";
   const e = $("ek"); e.hidden = !ek; metinYaz(e, ek); e.classList.toggle("dikkat", ekDikkat);
   $("pay").hidden = !payGoster;
   htmlYaz($("cipler"), cipler);

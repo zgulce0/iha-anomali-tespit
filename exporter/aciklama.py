@@ -164,7 +164,18 @@ class Aciklayici:
         sonuc['tur_kendi'] = kendi_ad
         sonuc['tur_kural'] = tur_kural
         sonuc['uyumsuz'] = bool(tur_kural) and tur_kural != kendi_ad
-        secim = ('belirsiz', None) if sonuc['uyumsuz'] else kendi
+        # 22 Aralık: ayrışınca exporter'ın tür kuralı (Telegram'daki başlık da ondan gelir) seçilir. Eskiden ekran
+        # "neden ayırt edilemedi" diyordu: motor arızasının ilk saniyelerinde kontrolcü karşı motoru da oynattığı için
+        # iki kural birkaç saniye ayrışıyor, başlık "Motor 3" -> "Anomali var" -> "Motor 3" diye zıplıyordu.
+        if sonuc['uyumsuz']:
+            if tur_kural == 'batarya':
+                secim = ('batarya', None)
+            elif tur_kural and tur_kural.startswith('motor') and tur_kural[-1].isdigit() and int(tur_kural[-1]) <= len(mi):
+                secim = ('motor', mi[int(tur_kural[-1]) - 1])
+            else:
+                secim = ('belirsiz', None)
+        else:
+            secim = kendi
         # Seçilen nedenin sapması çok küçükse iddia etme
         if secim[0] == 'motor' and abs(d[secim[1]]) < MIN_MOTOR_SAPMA:
             secim = ('belirsiz', None)
@@ -228,12 +239,17 @@ class Aciklayici:
         return {'tur': 'batarya', 'motor': None, 'baslik': 'Batarya sorunu (olası)', 'cumle': cumle, 'kisa': kisa}
 
 
-def jamming_aciklama(uydu, fix_tipi):
-    """GPS jamming şüphesi için ekran metni. Kural exporter.py'deki ile aynı: fix_tipi >= 3 ve uydu >= 6 sağlıklı."""
+def jamming_aciklama(uydu, fix_tipi, en_kotu=None):
+    """GPS jamming şüphesi için ekran metni. Kural exporter.py'deki ile aynı: fix_tipi >= 3 ve uydu >= 6 sağlıklı.
+    en_kotu: (en düşük uydu, en düşük fix) bu jamming olayında. 23 Aralık: önceden sadece o anki değer yazılıyordu;
+    jamming'de uydu sayısı 3 ile 10 arasında gidip geldiği için ekranda "Uydu sayısı 10 (en az 6 olmalı)" gibi
+    kendisiyle çelişen bir cümle çıkıyordu."""
+    eu, ef = en_kotu if en_kotu else (uydu, fix_tipi)
     return {'tur': 'jamming', 'baslik': 'GPS jamming şüphesi',
-            'cumle': f"Uydu sayısı {uydu} (en az 6 olmalı), fix tipi {fix_tipi} (en az 3 olmalı). "
-                     f"Olası neden: GPS sinyali bozuluyor.",
-            'kisa': f"Uydu sayısı {uydu} (en az 6 olmalı)",
+            'cumle': f"Uydu sayısı en düşük {eu}, fix tipi en düşük {ef} oldu (sağlıklı: en az 6 uydu, fix 3). "
+                     f"Şu an: {uydu} uydu, fix {fix_tipi}. Olası neden: GPS sinyali bozuluyor. "
+                     f"Alarm, sinyal 10 sn boyunca sağlıklı kalınca kapanır.",
+            'kisa': f"Uydu sayısı en düşük {eu} (en az 6 olmalı)",
             'oneri': {'metin': 'GPS konumuna güvenme, konum hatalı olabilir.',
                       'alt': f"Uydu sayısı {uydu}, fix tipi {fix_tipi}."},
             'anons': 'GPS jamming şüphesi. Konuma güvenme.'}

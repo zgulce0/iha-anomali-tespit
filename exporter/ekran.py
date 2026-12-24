@@ -289,7 +289,7 @@ class EkranDurumu:
                                'aciklama': None, 'skor': None, 'alarm_suresi_sn': None, 'oneri': None})
 
     def guncelle(self, saat, son, mod, sebep, skor, alarm, jam_aktif, uydu, fix, tur_kural=None, spoof=None, konum=None,
-                 gps_kayik=None, kamera=None):
+                 gps_kayik=None, kamera=None, jam_en_kotu=None):
         """
         saat     : datetime (olay saatleri için)
         son      : exporter'daki "defter" ('armed','irtifa','voltaj','akim','m1'..'m4'; isteğe bağlı
@@ -326,7 +326,7 @@ class EkranDurumu:
             aciklama = dict(self.son_alarm_aciklama)
             aciklama['cumle'] = (f"{aciklama['cumle']} Şu an yeni karar verilemiyor "
                                  f"({TUTMA_METNI.get(sebep, sebep)}); alarm son karara göre açık tutuluyor.")
-        jam = jamming_aciklama(uydu, fix) if jam_aktif else spoof
+        jam = jamming_aciklama(uydu, fix, jam_en_kotu) if jam_aktif else spoof
         jam_aktif = jam is not None
         s = _hms(saat)
 

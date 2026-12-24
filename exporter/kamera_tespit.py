@@ -32,6 +32,11 @@ GI_ORT, GI_ESIK = 10, {20: 0.24, 50: 0.37}
 KI_ORT, KI_T, KI_ESIK = 30, 30, 0.80
 # Olculen gecikmeler (ornek): kamera ivmeolcerden ~0.1 sn, GPS ~0.2 sn geride; kamera GPS'ten ~0.1 sn once.
 MIN_MESAFE_M = 2.0
+# 22 Aralık: düz uçuş testinde 7,5 m/s ve üstünde kameranın ölçtüğü hız GPS'ten %7-13 düşük kaldı (SITL optical flow
+# yüksek hızda doymaya başlıyor); GPS–kamera kontrolü yanlış alarm verdi. 5 m/s'ye kadar uyum tam (%1). Kameranın
+# ölçtüğü hız bu sınırın üstündeyse kontrol "izlenmiyor" der. Sınır kamera hızına bakar, GPS'e değil: saldırgan GPS
+# hızını büyüterek kontrolü kapatamasın.
+MAKS_KAMERA_HIZI = 6.0
 GERI_BAKIS_SN = 60.0      # karar: alarmdan bu kadar onceye kadarki ivmeolcer bayraklarina da bakilir
 KAPANIS_SN = 3.0          # alarm, fark bu kadar sure esigin altinda kalinca kapanir
 PENCERE_AD = {20: '2 sn', 100: '10 sn', 300: '30 sn', 600: '60 sn'}
@@ -85,6 +90,10 @@ class _Degisim:
 
 class KameraIzleyici:
     def __init__(self):
+        self.mesafe_supheli_bitis = float('-inf')
+        self.hizli_bitis = float('-inf')
+        self.jam_bitis = float('-inf')
+        self.ac_pencere = None     # alarm sürerken eşiği aşan EN KISA pencere (kapanış bu ve daha kısa pencerelere bakar)
         self.aci = None
         self.imu_vk = self.imu_vd = 0.0
         self.imu_t = None
@@ -128,6 +137,19 @@ class KameraIzleyici:
     def mesafe_sensoru(self, cm):
         self.mesafe = cm / 100.0
 
+    def jamming(self, simdi):
+        """GPS jamming alarmı sürerken exporter çağırır: GPS hızı güvenilmez, kontrol durur (5 sn daha).
+        23 Aralık: önceden jamming sırasında uydu sayısı 3 ile 10 arasında gidip geldikçe kontrol her saniye
+        "başladı / durdu" diyordu (kanıt zinciri doluyordu)."""
+        self.jam_bitis = simdi + 5.0
+
+    def mesafe_supheli(self, simdi):
+        """Yükseklik üçgeni mesafe sensörünü şüpheli bulduğunda exporter çağırır. Kamera hızı = optik akış x mesafe
+        sensörü yüksekliği; mesafe yanlışsa kamera hızı da yanlıştır. 23 Aralık: önceden bu durumda kamera kontrolü
+        "kamera şüpheli" yanlış alarmları veriyor (toplu testte 4) ya da 6 m/s sınırında izleniyor/izlenmiyor arasında
+        gidip geliyordu. Şimdi üçgenin alarmı sürdükçe ve 5 sn daha "izlenmiyor" der."""
+        self.mesafe_supheli_bitis = simdi + 5.0
+
     # --- bir adim (her OPTICAL_FLOW mesajinda) -----------------------------------------
     def akis(self, simdi, comp_x, comp_y, kalite, armed):
         """simdi: saniye (geri sarmayan saat). Doner: self.durum."""
@@ -143,6 +165,15 @@ class KameraIzleyici:
             sebep = 'GPS sağlıksız'
         elif self.aci is None or self.imu_t is None:
             sebep = 'ivmeölçer verisi yok'
+        elif simdi < self.jam_bitis:
+            sebep = 'GPS jamming şüphesi (GPS hızı güvenilmez)'
+        elif simdi < self.mesafe_supheli_bitis:
+            sebep = 'mesafe sensörü şüpheli (kamera hızı mesafe sensöründen hesaplanıyor)'
+        elif math.hypot(comp_x, comp_y) * self.mesafe > MAKS_KAMERA_HIZI or simdi < self.hizli_bitis:
+            # sınırın üstüne her çıkışta 3 sn daha izlenmez: sınır civarında açılıp kapanıp durmasın
+            if math.hypot(comp_x, comp_y) * self.mesafe > MAKS_KAMERA_HIZI:
+                self.hizli_bitis = simdi + 3.0
+            sebep = f'hız kameranın ölçüm aralığının üstünde (>{MAKS_KAMERA_HIZI:g} m/s)'
         if sebep is not None:
             self._sifirla()
             if self.alarm:
@@ -183,18 +214,26 @@ class KameraIzleyici:
 
         asan = [(farklar[n] / e, farklar[n], n) for n, e in GK_ESIK.items()
                 if farklar.get(n) is not None and farklar[n] > e]
-        if asan:
-            self.esik_alti_bas = None
-            if not self.alarm:
-                self.alarm, self.alarm_bas, self.tepe = True, simdi, None
-            en = max(asan)
-            if self.tepe is None or en[0] > self.tepe[0]:
-                self.tepe = en
-        elif self.alarm:
-            if self.esik_alti_bas is None:
+        if asan and not self.alarm:
+            self.alarm, self.alarm_bas, self.tepe, self.ac_pencere = True, simdi, None, min(n for _, _, n in asan)
+        if self.alarm:
+            if asan:
+                self.ac_pencere = min(self.ac_pencere, min(n for _, _, n in asan))
+                en = max(asan)
+                if self.tepe is None or en[0] > self.tepe[0]:
+                    self.tepe = en
+            # Kapanış (23 Aralık): alarmı açan pencere ve ondan KISA pencereler eşiğin altına inince. Uzun pencereler
+            # (30/60 sn ortalama) bitmiş saldırıyı da içinde taşır; eskiden 1 m/s'lik tutarlı kayma bittikten sonra
+            # alarm 60 sn'yi aşkın sürüyordu. Yavaş bir saldırıyı 60 sn pencere açtıysa kapanış yine 60 sn'ye bakar.
+            if any(n <= self.ac_pencere for _, _, n in asan):
+                self.esik_alti_bas = None
+            elif self.esik_alti_bas is None:
                 self.esik_alti_bas = simdi
             elif simdi - self.esik_alti_bas >= KAPANIS_SN:
                 self._alarm_kapat()
+                for n, o in self.gk.items():   # uzun pencereler bitmiş saldırının izini taşıyor: yeniden dolsunlar
+                    if any(farklar.get(m) is not None and farklar[m] > GK_ESIK[m] for m in GK_ESIK if m >= n):
+                        o.sifirla()
 
         karar = None
         if self.alarm:
@@ -217,7 +256,7 @@ class KameraIzleyici:
         return self.durum
 
     def _alarm_kapat(self):
-        self.alarm, self.alarm_bas, self.esik_alti_bas, self.tepe = False, None, None, None
+        self.alarm, self.alarm_bas, self.esik_alti_bas, self.tepe, self.ac_pencere = False, None, None, None, None
 
     def _sifirla(self):
         for o in self.gk.values():
@@ -307,7 +346,7 @@ def gps_birlesik(kalman, kalman_kalan, kayik_m, kamera_d, bolum, yuk=None, yuk_o
         if kalman_kalan is not None:
             k_durum += f", yeni belirti olmazsa {kalman_kalan:.0f} sn sonra kapanır"
     elif kayik_m is not None:
-        k_durum = f"kırmızı kapandı; dikkat: geri alınmamış GPS kayması ~{_tr(kayik_m, 0)} m"
+        k_durum = f"kırmızı kapandı; dikkat: GPS konumu doğrulanamıyor ({_tr(kayik_m, 0)} m sıçrama beklenen yere dönmedi)"
     elif bolum.get('kal'):
         k_durum = 'kapandı (yeni belirti görmedi)'
     else:
@@ -322,7 +361,7 @@ def gps_birlesik(kalman, kalman_kalan, kayik_m, kamera_d, bolum, yuk=None, yuk_o
         c_durum = 'GPS hızı kamera ile uyuşuyor' + (' (bu kontrol hızı karşılaştırır; konumdaki sıçrama ya da kaymayı '
                                                     'görmez)' if (kalman is not None and not kal_yuk) else '')
     if yuk is not None:
-        y_durum = 'alarm: GPS yüksekliği şüpheli'
+        y_durum = 'alarm: ' + (yuk.get('baslik') or 'GPS yüksekliği şüpheli').lower().replace('gps', 'GPS')
     elif yuk_ozet and yuk_ozet.startswith(('ALARM', 'UYARI', 'BİLGİ')):
         # üçgen başka bir sensörü gösteriyor (barometre / mesafe) ya da sarı: "normal" yazılmaz (21 Aralık düzeltmesi)
         seviye, _, ad = yuk_ozet.partition(' (')

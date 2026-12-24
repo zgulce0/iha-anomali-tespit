@@ -55,6 +55,8 @@ def baslik(olay, gorulen, tur=None):
              ' · YATAY KONUM' if yatay else ''
         return 'GPS ŞÜPHELİ' + ek
     if olay == 'sensor':
+        if {'ucgen_baro', 'kalman_baro'} & gorulen and 'ucgen_mesafe' in gorulen:
+            return 'BAROMETRE VE MESAFE SENSÖRÜ ŞÜPHELİ'      # iki sensör birden (sıçrama kuralı, 24 Aralık)
         if {'ucgen_baro', 'kalman_baro'} & gorulen:
             return 'BAROMETRE ŞÜPHELİ'
         if 'ucgen_mesafe' in gorulen:
@@ -65,6 +67,25 @@ def baslik(olay, gorulen, tur=None):
         return 'BATARYA SORUNU (OLASI)' if tur == 'batarya' else \
                f'MOTOR {tur[-1]} ARIZALI (OLASI)' if tur and tur.startswith('motor') else 'ARIZA ŞÜPHESİ'
     return 'GPS JAMMING ŞÜPHESİ'
+
+
+KISA = {'kalman_konum': 'Kalman', 'kalman_yukseklik': 'Kalman', 'kalman_baro': 'Kalman', 'kamera_gps': 'GPS–kamera',
+        'kamera_belirsiz': 'GPS–kamera', 'kamera_kamera': 'GPS–kamera', 'ucgen_gps': 'yükseklik üçgeni',
+        'ucgen_baro': 'yükseklik üçgeni', 'ucgen_mesafe': 'yükseklik üçgeni', 'model': 'arıza modeli', 'jamming': 'jamming'}
+
+
+def ekran_olay_turu(baslik):
+    """Ekrandaki alarm başlığı hangi olaya ait (ekranın tek başlığı var; diğer sürenler "AYNI ANDA" satırında)."""
+    b = (baslik or '').lower()
+    if b.startswith(('gps şüpheli', 'gps spoofing', 'gps yüksekliği')):
+        return 'gps'
+    if b.startswith(('barometre', 'mesafe', 'kamera şüpheli', 'yükseklik sensörleri')):
+        return 'sensor'
+    if b.startswith(('motor', 'batarya', 'anomali')):
+        return 'ariza'
+    if b.startswith('gps jamming'):
+        return 'gps_sinyali'
+    return None
 
 
 class OlayIzleyici:
@@ -93,6 +114,9 @@ class OlayIzleyici:
                 continue
             if simdi:
                 d['son'] = an
+            # ekrandaki "AYNI ANDA" satırı için: kanıtlarından biri şu an açık mı (10 sn bekleme süresinde değil)
+            d['acik'] = any(k in acik for k in d['kanit'])
+            d['simdi'] = {k for k in d['kanit'] if k in acik}   # "AYNI ANDA" başlığı şu an açık kanıttan yazılır
             for k in simdi:
                 if k not in d['kanit']:
                     # saat: dedektörün alarmının başladığı an (bekleme süresinden önce), ekrandaki saatle aynı
@@ -105,6 +129,23 @@ class OlayIzleyici:
                 self._bitir(olay)
                 continue
             self._yaz(olay, d, simdi)
+
+    def ayni_anda(self, ekran_baslik):
+        """Ekranın gösterdiği olay dışında süren olaylar: ['GPS ŞÜPHELİ · YATAY KONUM (Kalman)', ...].
+        Ekranın başlığı bilinen bir olaya ait değilse (normal, dikkat) boş liste."""
+        ana = ekran_olay_turu(ekran_baslik)
+        if ana is None:
+            return []
+        out = []
+        for o, d in self.o.items():
+            if d is None or o == ana or not d.get('acik'):
+                continue                       # bekleme süresindeki olay yazılmaz: ekranda kontrolü "normal" görünür
+            # 24 Aralık: şu an açık kanıta göre. Barometre ile mesafe aynı olay grubunda; olay barometreyle başlayıp
+            # mesafeyle sürünce satır "BAROMETRE" yazarken üçgen "MESAFE" diyordu.
+            simdi = d.get('simdi') or set(d['kanit'])
+            kanit = ' + '.join(dict.fromkeys(KISA[k] for k in d['kanit'] if k in simdi))
+            out.append(baslik(o, simdi, d['tur']) + (f' ({kanit})' if kanit else ''))
+        return out
 
     def _yaz(self, olay, d, simdi):
         # önce yenileri yaz, sonra artık geçerli olmayanları sil: araya giren bir okumada kanıt eksik görünmesin

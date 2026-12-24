@@ -10,7 +10,7 @@ from anomali_model import MahalanobisModeli, AnomaliDedektoru
 from aciklama import Aciklayici
 from ekran import EkranDurumu, sunucu_baslat
 from spoof_tespit import SpoofIzleyici, spoofing_aciklama, kayik_aciklama
-from harita import HaritaDurumu
+from harita import HaritaDurumu, mesafe_m
 from bildirim_izle import GOZCU as BILDIRIM_GOZCUSU
 from olay import OlayIzleyici
 from kamera_tespit import KameraIzleyici, kamera_aciklama, kamera_ozet, gps_birlesik, GK_ESIK, PENCERE_AD, KARARLAR
@@ -79,7 +79,7 @@ yuk_aktif = Gauge('drone_alt_check_active', 'Yükseklik üçgeni çalışıyor m
 yuk_karar = Gauge('drone_alt_check_suspect', 'Yükseklik üçgeni alarmında karar (1=şu an bu karar): gps / baro / mesafe / belli_degil / mesafe_gecersiz', ['drone_id', 'karar'])
 yuk_seviye = Gauge('drone_alt_check_level', 'Yükseklik üçgeni alarm seviyesi: 0=yok, 1=bilgi, 2=sarı, 3=kırmızı (Telegram yalnız 3)', ['drone_id'])
 yuk_oran = Gauge('drone_alt_check_ratio', 'Yükseklik üçgeni kenarı: en zor kontrolün değeri / eşik (1.0 = sınır)', ['drone_id', 'kenar'])
-YUK_KARARLAR = ('gps', 'baro', 'mesafe', 'belli_degil', 'mesafe_gecersiz')
+YUK_KARARLAR = ('gps', 'baro', 'mesafe', 'gps+baro', 'gps+mesafe', 'baro+mesafe', 'belli_degil', 'mesafe_gecersiz')
 
 DRONE_ID = 'sitl_1'
 
@@ -297,7 +297,19 @@ def yuk_adim(an):
                 return v if (v is not None and an - t <= YUK_YAS[ad]) else None
             g, b, m, tt = taze('gps'), taze('baro'), taze('mesafe'), taze('tutum')
             roll, pitch = tt if tt is not None else (nan, nan)
-            d = yuk.ornek(an, nan if g is None else g, nan if b is None else b, nan if m is None else m, roll, pitch)
+            # Jamming sürerken GPS yüksekliği de güvenilmez: üçgene GPS verilmez, üçgen "izlenmiyor" der. İki sensörle
+            # (barometre-mesafe) hangisinin yanlış olduğu söylenemez. 24 Aralık: önceden jamming sırasında üçgen
+            # GPS'i kullanmayı sürdürüyordu; kamera ve Kalman ise duruyordu (ekranda tutarsız görünüyordu).
+            jam = jam_durum['son'] is not None and (an - jam_durum['son']) < JAM_TUTMA_SN
+            d = yuk.ornek(an, nan if (g is None or jam) else g, nan if b is None else b, nan if m is None else m,
+                          roll, pitch)
+            if jam:
+                d = dict(d, hazir=False, sebep='GPS jamming şüphesi (GPS yüksekliği güvenilmez)', karar='normal',
+                         ham_karar='normal', alarm=None)
+            # üçgen mesafe sensörünü suçluyorsa kamera hızı da yanlıştır (optik akış x mesafe): kamera kontrolü
+            # dursun. Her üçgen adımında (saniyede 10) bakılır ki kamera kendi yanlış alarmını açmadan dursun.
+            if 'mesafe' in str(d.get('karar')) or 'mesafe' in str(d.get('ham_karar')):
+                kamera.mesafe_supheli(an)
         yuk_durum['d'] = d
         yuk_yaz(d)
     except Exception as hata:               # üçgen kapanır, exporter durmaz
@@ -367,6 +379,10 @@ def yuk_sensor_bilgisi(ya, kalman=None, ucgen_acik=True):
                                              'geliyor; irtifa değerine güvenme.',
                        'alt': 'ArduPilot yüksekliği barometreden alıyor (EK3_SRC1_POSZ = 1); bu sensör uçuşu doğrudan etkiler.'}
                       if ya['karar'] == 'baro' else
+                      {'et': 'NOT', 'metin': 'GPS yüksekliği sıçramadı; barometre ve mesafe sensörü sıçradı. Ekrandaki '
+                                             'irtifa barometreden geliyor; irtifa değerine güvenme.',
+                       'alt': 'İki sensör birden: üç sensörden ikisi bozukken karar sıçrama kuralıyla verilir.'}
+                      if ya['karar'] == 'baro+mesafe' else
                       {'et': 'NOT', 'metin': 'GPS ile barometre birbiriyle uyuşuyor.',
                        'alt': 'Bu kurulumda ArduPilot mesafe sensörünü yükseklik için kullanmıyor (EK3_RNG_USE_HGT = -1).'}),
             'anons': ya['baslik'] + '.',
@@ -510,6 +526,11 @@ def main():
 
             # Anlık şüphe: bu paket jamming belirtisi taşıyor mu? (sadece hazırsa)
             if jam_durum['hazir'] and not saglikli:
+                if jam_durum['son'] is None or simdi - jam_durum['son'] >= JAM_TUTMA_SN:
+                    jam_durum['en_kotu'] = (uydu, mesaj.fix_type)          # yeni jamming olayı
+                else:
+                    eu, ef = jam_durum.get('en_kotu') or (uydu, mesaj.fix_type)
+                    jam_durum['en_kotu'] = (min(eu, uydu), min(ef, mesaj.fix_type))
                 jam_durum['son'] = simdi
 
             # Alarm: son şüpheli paketten bu yana JAM_TUTMA_SN geçmediyse açık
@@ -518,6 +539,8 @@ def main():
                 and (simdi - jam_durum['son']) < JAM_TUTMA_SN
             )
             gps_jamming.labels(drone_id=DRONE_ID).set(1 if jamming_aktif else 0)
+            if jamming_aktif:
+                kamera.jamming(simdi)
 
             # Spoofing: her yeni GPS ölçümünde kendi filtremiz bir adım ilerler.
             # Zaman olarak GPS'in kendi zaman damgası kullanılır (ağ gecikmesinden etkilenmesin).
@@ -622,8 +645,10 @@ def main():
             # Kalman (yükseklik) ile üçgen (barometre) çelişkisi: bkz. CELISKI_SN. Ekran olmasa da metrik yazılır.
             kal_on, kam_on = spoof_durum['alarm'], bool(kamera.durum.get('alarm'))
             ya = yuk_aciklama_guvenli()
-            yuk_gps_on = ya is not None and ya['karar'] == 'gps' and ya['seviye'] == 'kirmizi'
-            ya_baro = ya is not None and ya['karar'] == 'baro' and ya['seviye'] == 'kirmizi'
+            # ikili kararlar (ör. 'baro+mesafe', 24 Aralık): her sensör kendi olayına kanıt verir
+            ya_suclu = set(ya['karar'].split('+')) if (ya is not None and ya['seviye'] == 'kirmizi') else set()
+            yuk_gps_on = 'gps' in ya_suclu
+            ya_baro = 'baro' in ya_suclu
             if ya_baro:
                 yuk_baro_son.update(an=an, ya=ya)
             kal_ac = spoofing_aciklama(spoof_durum['sonuc']) if kal_on else None
@@ -643,7 +668,7 @@ def main():
                                    ('kamera_belirsiz', kam_karar == 'belirsiz'),
                                    ('kamera_kamera', kam_karar == 'kamera'),
                                    ('ucgen_gps', yuk_gps_on), ('ucgen_baro', ya_baro),
-                                   ('ucgen_mesafe', ya is not None and ya['karar'] == 'mesafe' and ya['seviye'] == 'kirmizi'),
+                                   ('ucgen_mesafe', 'mesafe' in ya_suclu),
                                    ('model', bool(alarm)),
                                    ('jamming', jam_durum['son'] is not None and (an - jam_durum['son']) < JAM_TUTMA_SN)) if v}
             OLAY.adim(an, acik, tur=son_tur if alarm else None, skor=(mesafe / esik) if (sebep is None and alarm) else None)
@@ -680,11 +705,25 @@ def main():
                 ekran.guncelle(datetime.now(), son, baglanti.flightmode, sebep,
                                (mesafe / esik) if sebep is None else None, alarm, jam_simdi,
                                son['uydu'], son['fix'], tur if sebep is None else None, spoof_bilgi,
+                               jam_en_kotu=jam_durum.get('en_kotu'),
                                konum=harita.konum_ozeti(),
+                               # kırmızı GPS alarmı sürerken sarı uyarı ayrı bir olay olarak yazılmaz (aynı olayın parçası;
+                               # olay listesinde ve zaman çizelgesinde alarmın yanında ikinci bir satır çıkıyordu)
                                gps_kayik=(kayik_aciklama(spoof_durum['kayik'], spoof_durum.get('kayik_v') or 0.0)
-                                          if spoof_durum['kayik'] is not None else yuk_sari),
+                                          if (spoof_durum['kayik'] is not None and not spoof_durum['alarm'])
+                                          else yuk_sari),
                                kamera=kamera_ozet(kamera.durum, kamera.kamera_goruldu))
                 ed = ekran.durum
+                # aynı anda süren başka olay (ör. motor arızası + GPS sıçraması): ekran tek başlık gösterir, diğerini
+                # ayrı satırda yazar; bilgi Telegram'ın kullandığı olay kararından (olay.py) gelir
+                ed['ayni_anda'] = OLAY.ayni_anda(ed.get('baslik')) if ed.get('durum') in ('alarm', 'jamming') else []
+                # sarı "GPS konumu doğrulanamıyor" uyarısında, simülasyonda gerçek konum bilindiği için hangisi olduğunu yaz
+                ed['sim_bilgi'] = None
+                if (ed.get('durum') == 'dikkat' and spoof_durum['kayik'] is not None and harita.gercek is not None
+                        and harita.gps is not None):
+                    f = mesafe_m(harita.gercek, harita.gps)
+                    ed['sim_bilgi'] = (f"Simülasyon bilgisi: GPS şu an gerçek konumdan {f:.1f} m uzakta".replace('.', ',')
+                                       + (" (saldırı bitmiş, GPS doğru)." if f < 3 else " (GPS hâlâ yanlış)."))
                 # çelişkide harita GPS saldırısı çizmez ("son güvenilir konum" vb.: GPS yatayda doğru), ama Kalman
                 # satırı alarmda kalır (harita.kare celiski parametresi)
                 harita.kare(datetime.now(), son['armed'] == 1, spoof_durum['alarm'], jam_simdi,

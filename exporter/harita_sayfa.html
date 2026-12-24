@@ -541,8 +541,8 @@ function panel(v, d, ana, hata) {
     cumle = "GPS'in söylediği yer ile ivmeölçerin gördüğü hareket uyuşmuyor. Yeşil iğne, alarmdan hemen önceki son güvenilir konum."; }
   else if (d.kayik != null && d.kayik_v > 0) { sinif = "dikkat"; metin = "DİKKAT · GPS KAYIYOR"; baslik = "GPS kaymaya devam ediyor";
     cumle = "Hız testi GPS hızında ivmeölçerin görmediği " + tr(d.kayik_v, 1) + " m/s'lik bir değişim buldu. Sistemin hesabıyla GPS şimdiye kadar ~" + tr(d.kayik, 0) + " m kaydı; kırmızı alarm kapanmış olsa da saldırı sürüyor olabilir."; }
-  else if (d.kayik != null) { sinif = "dikkat"; metin = "DİKKAT · GPS KAYIK"; baslik = "GPS sıçraması geri alınmadı";
-    cumle = "GPS " + tr(d.kayik, 1) + " m sıçradı ve geri dönmedi; ivmeölçer bu hareketi görmedi. Ya saldırı sürüyor ya da önceki konum yanlıştı. Konumu başka bir kaynakla doğrula."; }
+  else if (d.kayik != null) { sinif = "dikkat"; metin = "DİKKAT · GPS DOĞRULANAMIYOR"; baslik = "GPS konumu doğrulanamıyor";
+    cumle = "GPS " + tr(d.kayik, 1) + " m sıçradı ve sistemin beklediği yere dönmedi. Saldırı bitip GPS doğru konuma dönmüş de olabilir, GPS hâlâ yanlış da. İvmeölçer ikisini ayırt edemez."; }
   else if (d.jam) { sinif = "dikkat"; metin = "GPS JAMMING"; baslik = "GPS sinyali bozuluyor"; cumle = "Uydu sayısı ya da konum çözümü düştü."; }
   else if (d.model) { sinif = "alarm"; metin = "ARIZA"; baslik = d.baslik || "Arıza";
     cumle = d.tur && d.tur.startsWith("motor") ? "Haritadaki drone'da arızalı motorun pervanesi kırmızı." : "Ayrıntı için operatör ekranına bak."; }

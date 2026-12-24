@@ -97,6 +97,7 @@ class HaritaDurumu:
         self.olaylar = deque(maxlen=60)
         self.ev = None
         self.son_guvenilir = None
+        self._gps_temiz_an = None
         self.durum = {}
         self.kamera = None       # GPS-kamera-ivmeölçer kontrolünün son durumu (/ops için), kamera_isle()
         self.yukseklik_kaynak = None   # yükseklik üçgeninin son durumu (/ops için): exporter {'veri': ...} sözlüğünü bağlar
@@ -289,6 +290,14 @@ class HaritaDurumu:
             kal_yuk_simdi = bool(kal_yuk and spoof_alarm)
             if kal_yuk_simdi and not o.get('kal_yuk') and not spoof:
                 # yükseklik alarmı: önceki yatay saldırıdan kalan "son güvenilir konum" bu olaya ait değil
+                self.son_guvenilir = None
+            # GPS alarmı ve sarı uyarı bittikten 30 sn sonra "son güvenilir konum" silinir: sonraki normal uçuşta eski
+            # olayın işareti "alarmdan 2 sn önce" diye durmasın (olay iğneleri geçmiş için kalır)
+            if spoof_alarm or jam or spoof_kayik is not None:
+                self._gps_temiz_an = None
+            elif self._gps_temiz_an is None:
+                self._gps_temiz_an = an
+            elif self.son_guvenilir is not None and an - self._gps_temiz_an >= 30.0:
                 self.son_guvenilir = None
             self._onceki = {'spoof': spoof, 'jam': jam, 'model': model, 'armed': armed, 'kal_yuk': kal_yuk_simdi}
             self.durum = {'armed': armed, 'spoof': spoof_alarm, 'celiski': bool(celiski and spoof_alarm),

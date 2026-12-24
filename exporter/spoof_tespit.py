@@ -96,6 +96,13 @@ ESIK_BZ = 15.14
 SIG_BZ = 3.0
 
 
+DR_TAU_SN = 60.0         # donus olcusu (dr): olay yokken filtre konumuna bu zaman sabitiyle yaklasir
+DR_MIN_M = 3.0           # GPS bu konumdan en az bu kadar uzakken gelen sicrama "donus" olabilir
+DONUS_KILIT_SN = 5.0     # GPS saldiridan onceki yerine donunce alarm bu kadar sonra kapanir (yeni belirti olmazsa)
+DONUS_ORAN = 0.3         # yukseklik donusu: GPS-barometre farki sicramadan onceki farkin bu oranina indi
+DONUS_MIN_M = 3.0        # bundan kucuk bir farkin "donusu" aranmaz
+DONUS_SUKUNET_SN = 10.0  # yukseklik donusunden sonra bu sure, fark yeniden olusmadikca kilit uzamaz
+
 class SpoofDedektor:
     def __init__(self, sig_a=0.1, sig_w=0.15, sig_v=0.05, sig_b=1.7, tau_b=300.0,
                  esik_v=ESIK_V, esik_b=ESIK_B, sifirla_sn=0.8, anlik_n=3, hiz_n=1, kilit_sn=10.0, k_a=0.15):
@@ -113,6 +120,8 @@ class SpoofDedektor:
         self.x = None
         self.t = None
         self.kilit_bitis = -1.0
+        self.dr = None                          # donus olcusu: hizla ilerletilen konum (bkz. _dr_donus)
+        self.dr_gecersiz = False                # GPS hizi suphelendi: dr de bozulmus olabilir
         self.son_tetik = None
         self.tepe = None             # alarm boyunca testlerin en yuksek degerleri (ekranda kanit olarak)
         self.nis_onceki = 0.0
@@ -145,6 +154,8 @@ class SpoofDedektor:
         self._not_sil()
         self._on = None
         self.donus_olayi = False
+        self.dr = None
+        self.dr_gecersiz = False
 
     def _not_sil(self):
         self._knot_sil()
@@ -279,8 +290,8 @@ class SpoofDedektor:
                 # sicramasi biriken kaymayi sifirliyor (ikisinin birden tesaduf olmasi zor). Konum notunun (sicrama)
                 # donusunde bastirma YOK: daire kaydinda yeni bir 25 m'lik saldiri eski bir notu tesadufen sifirladi
                 # ve kirmizi alarm acilmadi (8 Aralik 2026). Kacirmaktansa donuste fazladan kirmizi alarm.
-                self.donus_olayi = (self.vnot_aktif and self.hiz_notu() == 0 and self._kv() > s_ and
-                                    float(np.hypot(*(self.kayik_v + ilk))) <= s_)
+                self.donus_olayi = ((self.vnot_aktif and self.hiz_notu() == 0 and self._kv() > s_ and
+                                     float(np.hypot(*(self.kayik_v + ilk))) <= s_) or self._dr_donus(p0 + b0, zp))
         else:
             self.asim, self.asim_bas = 0, None
             self._on = None
@@ -303,6 +314,10 @@ class SpoofDedektor:
                 elif self._kp() > s_ and float(np.hypot(*(self.kayik + sicrama))) <= s_:
                     self._knot_sil()                 # GPS geri dondu (notu sifirlayan sicrama): sari uyari kalkar
                     donus = True
+                elif self._dr_donus(p0 + b0 + v0 * (t - t0), zp):
+                    if self.not_aktif:               # GPS son guvenilir konumun devamina dondu (bkz. _dr_donus)
+                        self._knot_sil()
+                    donus = True
                 elif kayma_alarmi:
                     pass                             # kayma saldirisinin sonunda GPS'in geri donusu: not edilmez
                 elif self.not_aktif:                 # not suruyor: bu sicrama nota eklenir
@@ -314,9 +329,48 @@ class SpoofDedektor:
             self.donus_olayi = False
             sifirlandi = True
         sonuc = self._sonuc(t, nis, nis_v, sapma, anlik, yavas, hiz, sifirlandi)
+        if donus and t <= self.kilit_bitis:
+            # GPS saldiridan onceki yerine dondu (not sifirlandi ya da filtrenin konumuyla yeniden uyustu): bu ters
+            # sicrama yeni bir saldiri sayilip kilidi 30 sn uzatmasin. 23 Aralik: eskiden GPS sicramasi bittikten
+            # sonra alarm 31 sn daha suruyordu (panel, saglam olcum).
+            self.kilit_bitis = min(self.kilit_bitis, t + DONUS_KILIT_SN)
+        # dr hizla ilerler; olay yokken filtrenin konumuna 60 sn'lik sabitle yaklasir, olay surerken yaklasmaz
+        olay = t <= self.kilit_bitis or self.not_aktif or self.vnot_aktif or self.asim_bas is not None
+        if self.vnot_aktif or (hiz and self.asim == 0):
+            # sadece konum tutarliyken gelen hiz celiskisi (tutarli kaymanin imzasi). Konum sicrarken simulatorde GPS
+            # hizi da bir an ziplar; o an dr gecersiz sayilirsa donus tam gerektigi anda taninmaz (24 Aralik).
+            self.dr_gecersiz = True           # GPS hizi IMU ile celisti: hizla ilerletilen konum da bozulmus olabilir
+        if self.dr is None or (self.dr_gecersiz and not olay):
+            self.dr = self.x[0:2].copy()      # olay bitti: GPS'e yeniden guveniliyor, dr bastan kurulur
+            self.dr_gecersiz = False
+        else:
+            self.dr = self.dr + self.x[2:4] * dt
+            if not olay:
+                self.dr = self.dr + (self.x[0:2] - self.dr) * min(1.0, dt / DR_TAU_SN)
         sonuc.update(kayik_m=self.kayik_m(), kayik_uyari=self.kayik_uyari(), bastir=bastir, donus=donus,
                      hiz_notu=self.hiz_notu(), bastir_v=bastir_v)
         return sonuc
+
+    def _dr_donus(self, z_beklenen, zp):
+        """Bu sicrama, GPS'in saldiridan onceki yerine donusu mu? (23-24 Aralik)
+        Olcu (self.dr): hizla ilerletilen bir konum. Olay yokken filtrenin konumuna yavasca (60 sn) yaklasir, olay
+        (alarm, sari not, buyuk yenilik) surerken yaklasmaz. Konum saldirisi GPS hizini bozmaz; bu konum, filtrenin
+        GPS konumuyla surekli duzeltilen tahmininden farkli olarak kaymayi cok az icine alir. Neden gerekli: ivmeolcer sabit hizla kayan
+        bir hatayi goremez (ivme yok) ve mutlak konumu olcmez; filtre yavas kaymanin bir kismini konumuna karistirir.
+        Ornek (24 Aralik, panel): kaymanin ustune sicrama bitince GPS 29,6 m geri sicradi; sicrama notu 10,7 m,
+        kestirilen kayma 8,5 m, filtre konumuna karisan ~10 m. Eskiden bu donus 30 sn kirmizi alarm ve ardindan
+        (GPS dogruyken) sari "dogrulanamiyor" uyarisi veriyordu; kayma alarm gelmeden bittiginde de ayni sey oluyordu.
+        Donus sayilir: GPS bu konumdan en az 3 m uzakken (bosluk) sicrayip ona yaklasti: kalan uzaklik
+        7,3 m'den ve bosluk x 0,4 + 1,5 m'den kucuk. Normal ucusta bosluk kucuktur; gercek bir saldiri sicramasi
+        (>= 7 m) GPS'i bu konumdan uzaklastirir, yaklastiramaz.
+        Bedel: tam bu konuma dusen yeni bir saldiri sicramasi o an alarm acmaz. GPS hizini da bozan saldirida
+        (tutarli kayma) bu konum da bozulur: hiz testi tetiklenince dr gecersiz sayilir, olay bitince bastan kurulur
+        (24 Aralik: tutarli kaymadan kalan 10 m'lik dr hatasi, sonraki gercek sicramayi "donus" saydirmisti)."""
+        if self.dr is None or self.dr_gecersiz:
+            return False
+        bosluk = float(np.hypot(*(z_beklenen - self.dr)))
+        kalan = float(np.hypot(*(zp - self.dr)))
+        return bosluk >= DR_MIN_M and kalan <= min(self.sapma_siniri, 0.4 * bosluk + 1.5)
 
     def _sapma(self):
         """Kestirilen GPS hatasinin buyuklugu (metre)."""
@@ -380,6 +434,8 @@ class IrtifaDedektor:
         self.kilit_bitis = -1.0
         self.tepe = None
         self.asim, self.asim_bas = 0, None
+        self._fark_on = None
+        self.donus_bitis = -1.0      # donusten sonraki sukunet: bu ana kadar yeni bir fark olusmadikca kilit uzamaz
 
     def _baslat(self, h_baro, h_gps):
         self.x = np.array([h_baro, 0.0, h_gps - self.ofs - h_baro])
@@ -445,15 +501,34 @@ class IrtifaDedektor:
             self.asim += 1
             if self.asim_bas is None:
                 self.asim_bas = t
+                self._fark_on = float(self.x[2])   # sicramadan onceki GPS-barometre farki (guncellemeden once degil,
+                                                   # ama ilk olcumun etkisi kucuk)
         else:
             self.asim, self.asim_bas = 0, None
         anlik = self.asim >= self.anlik_n
         yavas = (self.x[2] / self.sig_bz) ** 2 > self.esik_bz
+        donus = False
         if self.asim_bas is not None and t - self.asim_bas >= self.sifirla_sn - 1e-6:
             self.x[0], self.x[2] = h_baro, h_gps - self.ofs - h_baro     # yeni farka yeniden basla
             self.P = np.diag([self.R_baro, self.P[1, 1], self.R_baro + self.R_gps])
             self.asim, self.asim_bas = 0, None
-        return self._sonuc(t, nis, anlik, yavas)
+            # Donus (23 Aralik): alarm acikken GPS yuksekligi barometreyle yeniden uyustu (fark, sicramadan onceki
+            # farkin %30'undan kucuk). Eskiden bu ters sicrama kilidi 30 sn daha uzatiyordu.
+            fo = self._fark_on
+            donus = (t <= self.kilit_bitis and fo is not None and abs(fo) >= DONUS_MIN_M
+                     and abs(float(self.x[2])) <= DONUS_ORAN * abs(fo))
+        sonuc = self._sonuc(t, nis, anlik, yavas)
+        if donus:
+            self.kilit_bitis = min(self.kilit_bitis, t + DONUS_KILIT_SN)
+            self.donus_bitis = t + DONUS_SUKUNET_SN
+        elif t <= self.donus_bitis:
+            # Donusten sonra arac yeni yuksekligine gecerken (barometre arizasi bitince ArduPilot 10 m alcaliyor)
+            # filtre kisa sure buyuk yenilik gorur; bu, GPS-barometre farki yeniden olusmadikca yeni saldiri sayilmaz.
+            if abs(self.fark()) >= DONUS_MIN_M:
+                self.donus_bitis = -1.0
+            else:
+                self.kilit_bitis = min(self.kilit_bitis, max(self.donus_bitis - DONUS_SUKUNET_SN + DONUS_KILIT_SN, t))
+        return sonuc
 
     def fark(self):
         """Kestirilen GPS-barometre yukseklik farki (m, isaretli: + GPS daha yukarida)."""
@@ -693,14 +768,16 @@ def kayik_aciklama(m, v=0.0):
                 'alt': 'kırmızı alarm kapandı, kayma sürüyor',
                 'cipler': [['HESAPLANAN KAYMA', f'~{_tr(m, 0)} m'],
                            ['KAYMA HIZI', f'{_tr(v, 1)} m/s']]}
-    return {'baslik': 'GPS sıçraması geri alınmadı',
-            'kisa': f'GPS {_tr(m, 1)} m kayık kaldı',
-            'cumle': (f'GPS konumu {_tr(m, 1)} m sıçradı ve geri dönmedi; ivmeölçer aracın bu kadar hareket ettiğini '
-                      'görmedi. Ya saldırı sürüyor ya da sıçramadan önceki konum yanlıştı (fark edilmemiş yavaş bir '
-                      'kayma). Bu sistem ikisini ayırt edemez.'),
-            'oneri': {'metin': 'Konumu başka bir kaynakla (görüş, kamera) doğrula.',
+    # 22 Aralık: başlık iddia değil durum söyler. Bu uyarı en sık bir kayma saldırısının sonunda çıkıyor: GPS doğru
+    # yere döndü ama sıçramadan önceki konum da kaymayla zaten yanlış olduğu için dönüş "yeni sıçrama" gibi görünüyor.
+    return {'baslik': 'GPS konumu doğrulanamıyor',
+            'kisa': f'GPS {_tr(m, 1)} m sıçradı, beklenen yere dönmedi',
+            'cumle': (f'GPS konumu {_tr(m, 1)} m sıçradı ve sistemin beklediği yere dönmedi. İki ihtimal var: saldırı '
+                      'bitti ve GPS doğru konuma döndü (sıçramadan önceki konum fark edilmemiş bir kaymayla zaten '
+                      'yanlıştı), ya da GPS hâlâ yanlış. İvmeölçer bu ikisini ayırt edemez.'),
+            'oneri': {'metin': 'GPS konumu doğrulanamıyor.',
                       'alt': 'GPS geri dönerse ya da araç inerse uyarı kalkar.'},
-            'alt': 'kırmızı alarm kapandı, sıçrama geri alınmadı',
+            'alt': 'kırmızı alarm kapandı, GPS konumu doğrulanamıyor',
             'cipler': [['GERİ ALINMAMIŞ SIÇRAMA', f'{_tr(m, 1)} m (sınır {_tr(SAPMA_SINIRI, 1)})'],
                        ['KALKAR', 'GPS dönünce ya da inişte']]}
 

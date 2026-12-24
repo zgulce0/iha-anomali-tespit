@@ -42,6 +42,8 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--yazi);font:13px/
 .al .nok{width:11px;height:11px;border-radius:50%;background:var(--yes);flex:none}
 .al b{font-size:15px;letter-spacing:.1em}.al .ac{font-size:12.5px;color:var(--ik);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .al .alt{display:flex;align-items:baseline;gap:12px;min-width:0}.al .alt span{font-size:11.5px}
+.al .simb{margin-top:6px;font-size:12px;color:#c5d2de;font-family:var(--mono)}
+.al .ayni{margin-top:6px;font-size:12.5px;font-weight:600;color:#ffb3aa;letter-spacing:.02em}
 .al .kont{display:flex;gap:16px;flex-wrap:wrap;margin-top:5px;font-size:11.5px}.al .kont span{white-space:nowrap}.al .kont b{font-weight:600;letter-spacing:.06em;margin-right:5px;font-size:10.5px}
 .al .bil{font-size:12.5px;font-weight:600;padding:6px 11px;border:1px solid var(--c2);white-space:nowrap}
 .al.kirmizi{border-color:var(--kir);border-left-color:var(--kir);background:linear-gradient(90deg,rgba(70,12,16,.93),rgba(40,8,12,.86))}
@@ -110,6 +112,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--yazi);font:13px/
 .kutu{padding:5px 10px 6px 11px;background:rgba(6,14,23,.88);border:1px solid;border-left-width:3px}
 .kutu b{display:block;font-size:12.5px;font-weight:600}.kutu small{display:block;font-size:11px;color:#a3b4c6;font-family:var(--mono)}
 .hap{padding:3px 11px;border-radius:13px;background:#2a0f12;border:1px solid var(--kir);color:#ffc2ba;font:600 12px var(--mono)}
+.hap.gri{background:#151d26;border-color:#8ea3b6;color:#c5d2de}
 .ad{font:600 11.5px var(--mono);color:var(--yazi);text-shadow:0 0 4px #000}
 </style>
 <script type="importmap">{"imports":{"three":"/ops/vendor/three/build/three.module.min.js","three/addons/":"/ops/vendor/three/examples/jsm/"}}</script>
@@ -136,7 +139,8 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--yazi);font:13px/
 <div class="al gri" id="serit" role="status">
   <div class="nok"></div>
   <div style="flex:1;min-width:0"><div class="alt"><b id="s-bas">Bağlanıyor</b><span class="mono" id="s-sure"></span></div>
-  <div class="ac" id="s-cumle">Exporter'dan veri bekleniyor.</div><div class="kont" id="s-kont" hidden></div></div>
+  <div class="ac" id="s-cumle">Exporter'dan veri bekleniyor.</div><div class="kont" id="s-kont" hidden></div>
+  <div class="ayni" id="s-ayni" hidden></div><div class="simb" id="s-sim" hidden></div></div>
   <div class="bil" id="s-bil" hidden></div>
 </div>
 
@@ -261,10 +265,10 @@ const $ = id => document.getElementById(id);
 const M_DERECE = 111320;
 const PENCERE = [['20', '2 sn'], ['100', '10 sn'], ['300', '30 sn'], ['600', '60 sn']];
 const KARAR_AD = { gps: 'GPS ŞÜPHELİ', kamera: 'KAMERA ŞÜPHELİ', belirsiz: 'KAYNAK BELLİ DEĞİL' };
-const YK_AD = { gps: 'GPS YÜKSEKLİĞİ ŞÜPHELİ', baro: 'BAROMETRE ŞÜPHELİ', mesafe: 'MESAFE SENSÖRÜ ŞÜPHELİ', belli_degil: 'KAYNAK BELLİ DEĞİL', mesafe_gecersiz: 'MESAFE ÖLÇEMİYOR' };
+const YK_AD = { gps: 'GPS YÜKSEKLİĞİ ŞÜPHELİ', baro: 'BAROMETRE ŞÜPHELİ', mesafe: 'MESAFE SENSÖRÜ ŞÜPHELİ', 'gps+baro': 'GPS VE BARO ŞÜPHELİ', 'gps+mesafe': 'GPS VE MESAFE ŞÜPHELİ', 'baro+mesafe': 'BARO VE MESAFE ŞÜPHELİ', belli_degil: 'KAYNAK BELLİ DEĞİL', mesafe_gecersiz: 'MESAFE ÖLÇEMİYOR' };
 const YK_KENAR = { gb: 'GPS–barometre', gm: 'GPS–mesafe', bm: 'barometre–mesafe' };
 const YK_SARI_AD = { gps: 'GPS YÜKSEKLİĞİ YAVAŞ AYRIŞTI', baro: 'BAROMETRE YAVAŞ AYRIŞTI', mesafe: 'MESAFE YAVAŞ AYRIŞTI' };
-const YK_OLAY = { gps: 'GPS yüksekliği şüpheli', baro: 'barometre şüpheli', mesafe: 'mesafe sensörü şüpheli', belli_degil: 'kaynak belli değil', mesafe_gecersiz: 'mesafe sensörü ölçemiyor' };
+const YK_OLAY = { gps: 'GPS yüksekliği şüpheli', baro: 'barometre şüpheli', mesafe: 'mesafe sensörü şüpheli', 'gps+baro': 'GPS yüksekliği ve barometre şüpheli (iki sensör sıçradı)', 'gps+mesafe': 'GPS yüksekliği ve mesafe sensörü şüpheli (iki sensör sıçradı)', 'baro+mesafe': 'barometre ve mesafe sensörü şüpheli (iki sensör sıçradı)', belli_degil: 'kaynak belli değil', mesafe_gecersiz: 'mesafe sensörü ölçemiyor' };
 const KARAR_KUCUK = { gps: 'GPS şüpheli', kamera: 'kamera şüpheli', belirsiz: 'kaynak belli değil' };
 const R = { kir: '#ff5c4d', yes: '#3fd6a0', amb: '#ffb84d', gri: '#4a5b6b', cyan: '#5ac8fa', yazi: '#dbe7f1' };
 const virgul = (v, n = 2) => v == null || isNaN(v) ? '—' : (Math.abs(v) < 0.5 * 10 ** -n ? 0 : v).toFixed(n).replace('.', ',');
@@ -672,6 +676,7 @@ function dikeyPanel(Y, HD) {
     return;
   }
   const A = Y.alarm, k = A ? A.karar : null, sup = A && A.seviye === 'kirmizi' ? k : null;
+  const supS = new Set(sup ? sup.split('+') : []);   // ikili karar (ör. 'baro+mesafe'): iki düğüm birden kırmızı
   const sariSensor = A && A.seviye === 'sari' && YK_SARI_AD[k] ? k : null;   // sensör adı var, fark yavaş oluşmuş
   $('y-durum').textContent = A ? ({ kirmizi: 'ALARM', sari: 'UYARI', bilgi: 'BİLGİ' }[A.seviye]) : kalYuk ? 'ALARM' : 'izleniyor';
   for (const e of ['gb', 'gm', 'bm']) {
@@ -684,10 +689,10 @@ function dikeyPanel(Y, HD) {
   if (kalYuk) { const g = $('ye-gb').querySelectorAll('text'); ykKenar('gb', g[0].textContent, 'GPS–baro · Kalman', R.kir); }
   const sadeceKal = kalYuk && !HD.celiski && !(A && A.seviye === 'kirmizi');
   for (const n of ['gps', 'baro', 'mesafe']) {
-    const renk = sadeceKal ? (n === 'gps' ? R.kir : R.yes) : sup ? (n === sup ? R.kir : R.yes) : sariSensor ? (n === sariSensor ? R.amb : R.yes)
+    const renk = sadeceKal ? (n === 'gps' ? R.kir : R.yes) : sup ? (supS.has(n) ? R.kir : R.yes) : sariSensor ? (n === sariSensor ? R.amb : R.yes)
                : A ? (A.seviye === 'bilgi' ? (n === 'mesafe' ? R.amb : R.yes) : R.amb) : R.yes;
     $('yn-' + n).querySelector('circle').setAttribute('stroke', renk);
-    $('yn-' + n + '-p').setAttribute('opacity', (sadeceKal ? 'gps' : sup) === n ? 0.45 : 0);
+    $('yn-' + n + '-p').setAttribute('opacity', (sadeceKal ? n === 'gps' : supS.has(n)) ? 0.45 : 0);
   }
   $('y-karar').textContent = sadeceKal ? YK_AD.gps : A ? (sariSensor ? YK_SARI_AD[k] : YK_AD[k]) : 'UYUMLU';
   $('y-karar').setAttribute('fill', sadeceKal ? '#ffb3aa' : A ? (A.seviye === 'kirmizi' ? '#ffb3aa' : '#ffe0b0') : '#9ff0cf');
@@ -800,7 +805,7 @@ function sagH(K) {
   // GPS konum kontrolu (Kalman)
   const HD = H.durum || {};
   if (HD.spoof) { $('kal-d').textContent = 'ALARM'; $('kal-d').className = 'kirm'; $('kal-a').textContent = HD.celiski ? 'GPS yüksekliği ile barometre uyuşmuyor; üçgen barometreyi gösteriyor' : (H.spoof_kalan_sn != null ? `yeni belirti olmazsa ${Math.ceil(H.spoof_kalan_sn)} sn sonra kapanır` : 'GPS konumu/hızı tahminle uyuşmuyor'); }
-  else if (HD.kayik != null) { $('kal-d').textContent = 'DİKKAT'; $('kal-d').className = 'sar'; $('kal-a').textContent = `geri alınmamış GPS kayması ~${virgul(HD.kayik, 1)} m`; }
+  else if (HD.kayik != null) { $('kal-d').textContent = 'DİKKAT'; $('kal-d').className = 'sar'; $('kal-a').textContent = `GPS konumu doğrulanamıyor (${virgul(HD.kayik, 1)} m sıçrama beklenen yere dönmedi)`; }
   else { $('kal-d').textContent = HD.armed ? 'NORMAL' : '—'; $('kal-d').className = HD.armed ? 'yesil' : 'gr'; $('kal-a').textContent = H.gps_hatasi_m != null ? `GPS hatası (simülasyonda bilinir): ${virgul(H.gps_hatasi_m, 1)} m` : ''; }
   if (HD.jam) { $('jam-d').textContent = 'ALARM'; $('jam-d').className = 'kirm'; } else { $('jam-d').textContent = HD.armed ? 'NORMAL' : '—'; $('jam-d').className = HD.armed ? 'yesil' : 'gr'; }
   $('jam-a').textContent = `uydu ${H.uydu ?? '—'}, fix ${H.fix ?? '—'}`;
@@ -835,6 +840,10 @@ function seritYaz() {
   if (kont) $('s-kont').innerHTML = kont.map(([ad, dur]) => { const r = /^alarm/.test(dur) ? '#ffb3aa' : /dikkat/.test(dur) ? '#ffe0b0' : '#9ff0cf';
     return `<span><b style="color:${r}">${ad}</b><span style="color:${r}">${dur.replace(/[<>&]/g, '')}</span></span>`; }).join('');
   $('s-sure').textContent = sure != null && (d === 'alarm' || d === 'jamming') ? `${sure} sn` : '';
+  const ayni = (D.ayni_anda || []).filter(Boolean);
+  $('s-ayni').hidden = !ayni.length;
+  $('s-ayni').textContent = ayni.length ? 'AYNI ANDA: ' + ayni.join(' · ') : '';
+  $('s-sim').hidden = !D.sim_bilgi; $('s-sim').textContent = D.sim_bilgi || '';
   const bil = D.oneri && (d === 'alarm' || d === 'jamming' || d === 'dikkat') ? D.oneri.metin : '';
   $('s-bil').hidden = !bil; $('s-bil').textContent = bil;
 }
@@ -915,6 +924,7 @@ function koseler(cx, cy, w, h, renk, kesik) {
   return `<path d="M${x0},${y0 + L}V${y0}H${x0 + L}M${x1 - L},${y0}H${x1}V${y0 + L}M${x1},${y1 - L}V${y1}H${x1 - L}M${x0 + L},${y1}H${x0}V${y1 - L}" fill="none" stroke="${renk}" stroke-width="2"${kesik ? ' stroke-dasharray="4 3"' : ''}/>`;
 }
 let baroSup = false;
+const HD0 = () => (H && H.durum) || {};
 function etiketleriCiz(alarm, ayri) {
   const svg = [];
   const pR = dGercek.visible ? ekran(dGercek.position) : null, pG = dGps.visible && ayri ? ekran(dGps.position) : null;
@@ -927,14 +937,25 @@ function etiketleriCiz(alarm, ayri) {
     const q = koy(eGercek, pR, 70, 46); svg.push(`<path d="M${pR[0] + 30 * OLCEK},${pR[1] + 24 * OLCEK}L${q[0]},${q[1] + 18 * OLCEK}" stroke="#e8eef5" stroke-opacity=".7"/>`);
     if (alarm) svg.push(`<circle cx="${pR[0]}" cy="${pR[1]}" r="${22 * OLCEK}" fill="none" stroke="${R.kir}" stroke-width="1.5"><animate attributeName="r" values="${22 * OLCEK};${58 * OLCEK}" dur="2.4s" repeatCount="indefinite"/><animate attributeName="opacity" values=".9;0" dur="2.4s" repeatCount="indefinite"/></circle>`);
   } else eGercek.hidden = true;
+  // 22 Aralık: alarm yokken görünen fark sadece simülasyonun bildiği gerçek konumdan gelir (dedektörler henüz
+  // fark etmedi, ör. yavaş kaymanın ilk saniyeleri): kırmızı/turuncu değil gri, "simülasyon bilgisi" diye yazılır
+  const gizli = !alarm && HD0().kayik == null && !(H.yukseklik && H.yukseklik.alarm);
+  const gRenk = gizli ? '#8ea3b6' : R.amb;
+  eGps.firstChild.style.borderColor = gizli ? 'rgba(142,163,182,.5)' : 'rgba(255,184,77,.6)';
+  eGps.firstChild.style.borderLeftColor = gRenk;
+  eGps.querySelector('b').style.color = gRenk;
+  eGps.querySelector('b').textContent = gizli ? 'Simülasyon bilgisi · GPS kaymış' : "GPS'in söylediği konum";
+  eFark.firstChild.classList.toggle('gri', gizli);
   if (pG) {
-    svg.push(koseler(pG[0], pG[1], 70, 50, R.amb, true));
+    svg.push(koseler(pG[0], pG[1], 70, 50, gRenk, true));
     // yükseklik saldırısında yatay fark ~0: dikey farkı da yaz (yoksa "0,3 m uzakta" anlamsız görünür)
     const dk = !baroSup && H.gps_dikey_hatasi_m != null && Math.abs(H.gps_dikey_hatasi_m) >= 1 ? H.gps_dikey_hatasi_m : null;
-    eGps.querySelector('small').textContent = H.gps_hatasi_m == null ? '' : dk != null
+    eGps.querySelector('small').textContent = H.gps_hatasi_m == null ? '' : gizli
+      ? `gerçek konumdan ${virgul(H.gps_hatasi_m, 1)} m uzakta · dedektörler henüz fark etmedi`
+      : dk != null
       ? `gerçek konumdan yatayda ${virgul(H.gps_hatasi_m, 1)} m, yükseklikte ${virgul(Math.abs(dk), 1)} m farklı`
       : `gerçek konumdan ${virgul(H.gps_hatasi_m, 1)} m uzakta`;
-    const q = koy(eGps, pG, 60, -78); svg.push(`<path d="M${pG[0] + 26 * OLCEK},${pG[1] - 18 * OLCEK}L${q[0]},${q[1] + 36 * OLCEK}" stroke="${R.amb}" stroke-opacity=".7"/>`);
+    const q = koy(eGps, pG, 60, -78); svg.push(`<path d="M${pG[0] + 26 * OLCEK},${pG[1] - 18 * OLCEK}L${q[0]},${q[1] + 36 * OLCEK}" stroke="${gRenk}" stroke-opacity=".7"/>`);
   } else eGps.hidden = true;
   if (pR && pG && H.gps_hatasi_m != null) {
     const dk2 = !baroSup && H.gps_dikey_hatasi_m != null && Math.abs(H.gps_dikey_hatasi_m) >= 1 ? Math.abs(H.gps_dikey_hatasi_m) : null;
@@ -992,7 +1013,7 @@ function dongu() {
   const g = simdiki.gps;
   // barometre şüpheliyken GPS ile ArduPilot'un yükseklik farkı barometrenin hatasıdır, GPS'in değil: sadece yatay fark
   const YA = H && H.yukseklik && H.yukseklik.alarm;
-  baroSup = !!(HD.celiski || (YA && YA.karar === 'baro' && YA.seviye === 'kirmizi'));
+  baroSup = !!(HD.celiski || (YA && YA.karar.split('+').includes('baro') && YA.seviye === 'kirmizi'));
   const ayri = baroSup ? !!(g && r && H.gps_hatasi_m != null && H.gps_hatasi_m > 1.5) : (!!(g && r && g.distanceTo(r) > 1.5) || (!!g && !r));
   dGps.visible = cGps.visible = belirsiz.visible = ayri && !!(H && H.simulasyon);
   if (dGps.visible) {
